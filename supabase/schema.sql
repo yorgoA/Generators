@@ -270,6 +270,100 @@ end $$;
 revoke all on function replace_all_data(jsonb) from public, anon;
 grant execute on function replace_all_data(jsonb) to authenticated;
 
+-- Accounts, for the portal's "Users" page ----------------------------------------
+-- The portal manages the accounts of every app from one place. It reaches these functions
+-- through the routes in api/portal, with the session of the person using it. Manager only.
+-- An account = a sign-in (email + password) plus a line in profiles (name + role).
+create or replace function portal_manager() returns void
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if app_role() is distinct from 'manager' then
+    raise exception 'Only a manager can manage accounts.' using errcode = '42501';
+  end if;
+end $$;
+
+create or replace function portal_accounts() returns jsonb
+language plpgsql stable security definer set search_path = public, auth as $$
+begin
+  perform portal_manager();
+  return jsonb_build_object('me', app_email(), 'accounts', (
+    select coalesce(jsonb_agg(jsonb_build_object('id', u.id, 'email', lower(u.email), 'name', coalesce(p.full_name, ''), 'role', p.role)
+                              order by lower(coalesce(p.full_name, p.email))), '[]'::jsonb)
+    from auth.users u join profiles p on p.email = lower(u.email)));
+end $$;
+
+create or replace function portal_account_add(p_name text, p_email text, p_role text, p_password text) returns void
+language plpgsql security definer set search_path = public, auth, extensions as $$
+declare
+  v_email text := lower(trim(p_email));
+  v_id uuid;
+begin
+  perform portal_manager();
+  if coalesce(trim(p_name), '') = '' or v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then raise exception 'A name and a valid email are needed.'; end if;
+  if p_role not in ('employee', 'manager') then raise exception 'Choose the kind of account.'; end if;
+  if length(coalesce(p_password, '')) < 10 then raise exception 'The password needs at least 10 characters.'; end if;
+  select id into v_id from auth.users where lower(email) = v_email;
+  if v_id is not null and exists (select 1 from profiles where email = v_email) then
+    raise exception 'This email already has an account here.';
+  end if;
+  if v_id is null then
+    v_id := gen_random_uuid();
+    insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+                            raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
+                            confirmation_token, recovery_token, email_change_token_new, email_change)
+    values ('00000000-0000-0000-0000-000000000000', v_id, 'authenticated', 'authenticated', v_email,
+            crypt(p_password, gen_salt('bf')), now(),
+            '{"provider":"email","providers":["email"]}'::jsonb, jsonb_build_object('email_verified', true), now(), now(),
+            '', '', '', '');
+    insert into auth.identities (id, user_id, provider_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
+    values (gen_random_uuid(), v_id, v_id::text,
+            jsonb_build_object('sub', v_id::text, 'email', v_email, 'email_verified', true, 'phone_verified', false),
+            'email', now(), now(), now());
+  else -- a sign-in without access (removed earlier, or never listed): it gets the new password
+    update auth.users set encrypted_password = crypt(p_password, gen_salt('bf')), updated_at = now() where id = v_id;
+  end if;
+  insert into profiles (email, full_name, role) values (v_email, trim(p_name), p_role)
+  on conflict (email) do update set full_name = excluded.full_name, role = excluded.role;
+end $$;
+
+create or replace function portal_account_change(p_id uuid, p_role text, p_password text) returns void
+language plpgsql security definer set search_path = public, auth, extensions as $$
+declare v_email text;
+begin
+  perform portal_manager();
+  select lower(email) into v_email from auth.users where id = p_id;
+  if v_email is null or not exists (select 1 from profiles where email = v_email) then raise exception 'Unknown account.'; end if;
+  if p_password is not null and length(p_password) < 10 then raise exception 'The password needs at least 10 characters.'; end if;
+  if p_role is not null and p_role not in ('employee', 'manager') then raise exception 'Unknown role.'; end if;
+  if p_role = 'employee' and v_email = app_email() then raise exception 'You cannot take the manager role away from yourself.'; end if;
+  if p_password is not null then
+    update auth.users set encrypted_password = crypt(p_password, gen_salt('bf')), updated_at = now() where id = p_id;
+  end if;
+  if p_role is not null then update profiles set role = p_role where email = v_email; end if;
+end $$;
+
+create or replace function portal_account_remove(p_id uuid) returns void
+language plpgsql security definer set search_path = public, auth as $$
+declare v_email text;
+begin
+  perform portal_manager();
+  select lower(email) into v_email from auth.users where id = p_id;
+  if v_email is null then raise exception 'Unknown account.'; end if;
+  if v_email = app_email() then raise exception 'You cannot remove your own account.'; end if;
+  delete from profiles where email = v_email;  -- no access any more; what the person recorded stays
+  delete from auth.users where id = p_id;      -- and no sign-in
+end $$;
+
+do $$
+declare f text;
+begin
+  foreach f in array array['portal_manager()', 'portal_accounts()', 'portal_account_add(text, text, text, text)',
+                           'portal_account_change(uuid, text, text)', 'portal_account_remove(uuid)'] loop
+    execute format('revoke all on function %s from public, anon', f);
+    execute format('grant execute on function %s to authenticated', f);
+  end loop;
+end $$;
+
 -- First manager (you). Replace with your Google email, in lowercase.
 insert into profiles (email, full_name, role)
 values ('YOUR_EMAIL_HERE', 'Manager', 'manager')

@@ -51,3 +51,24 @@ select count(*) as entities_after_failed_import, (select count(*) from generator
 select replace_all_data('{"entities":[{"id":"00000000-0000-0000-0000-0000000000a1","name":"T","category":"tank"},{"id":"00000000-0000-0000-0000-0000000000a2","name":"G","category":"generator","linked_tank_id":"00000000-0000-0000-0000-0000000000a1"}],"generator_readings":[{"id":"00000000-0000-0000-0000-0000000000b1","date":"2026-01-05","generator_id":"00000000-0000-0000-0000-0000000000a2","hours_reading":5}]}'::jsonb) as imported;
 select count(*) as entities_after_import, (select tank_id from generator_readings) as imported_reading_tank, (select count(*) from profiles) as profiles_kept from entities;
 select action, table_name from audit_log order by id desc limit 1;
+
+\echo '--- ACCOUNTS (portal Users page)'
+set request.jwt.claims = '{"email":"emp@x.com"}';
+select portal_accounts();
+set request.jwt.claims = '{"email":"boss@x.com"}';
+select portal_account_add('Sam', 'Sam@X.com', 'employee', 'short');
+select portal_account_add('Sam', 'Sam@X.com', 'employee', 'a-long-test-value');
+select portal_account_add('Sam', 'sam@x.com', 'employee', 'a-long-test-value');
+select 'accounts_after_add=' || jsonb_array_length(portal_accounts() -> 'accounts');
+create temp table sam as select (a ->> 'id')::uuid as id from jsonb_array_elements(portal_accounts() -> 'accounts') a where a ->> 'email' = 'sam@x.com';
+select portal_account_change((select id from sam), 'manager', null);
+select 'role_after_change=' || role from profiles where email = 'sam@x.com';
+select portal_account_remove('00000000-0000-0000-0000-0000000000f1');
+select portal_account_change('00000000-0000-0000-0000-0000000000f1', 'employee', null);
+reset role;
+select 'password_is_hashed=' || (encrypted_password = extensions.crypt('a-long-test-value', encrypted_password)) from auth.users where email = 'sam@x.com';
+select 'identity_rows=' || count(*) from auth.identities i join auth.users u on u.id = i.user_id where u.email = 'sam@x.com' and i.provider = 'email';
+set role authenticated;
+select portal_account_remove((select id from sam));
+reset role;
+select 'left_after_remove=' || (select count(*) from profiles where email = 'sam@x.com') || '/' || (select count(*) from auth.users where email = 'sam@x.com');

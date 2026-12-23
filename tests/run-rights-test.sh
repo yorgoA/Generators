@@ -12,7 +12,14 @@ export PGHOST=$T PGPORT=54329 PGUSER=postgres PGOPTIONS='-c client_min_messages=
 # Stand-ins for what Supabase provides: the two roles and auth.jwt()
 psql -q -c "create role anon nologin; create role authenticated nologin; create schema auth;
   create function auth.jwt() returns jsonb language sql stable as \$\$ select nullif(current_setting('request.jwt.claims', true),'')::jsonb \$\$;
-  grant usage on schema auth to authenticated, anon;"
+  grant usage on schema auth to authenticated, anon;
+  create schema extensions; create extension pgcrypto schema extensions;
+  create table auth.users (instance_id uuid, id uuid primary key, aud text, role text, email text, encrypted_password text, email_confirmed_at timestamptz,
+    raw_app_meta_data jsonb, raw_user_meta_data jsonb, created_at timestamptz, updated_at timestamptz,
+    confirmation_token text, recovery_token text, email_change_token_new text, email_change text);
+  create table auth.identities (id uuid primary key, user_id uuid references auth.users(id) on delete cascade, provider_id text, identity_data jsonb,
+    provider text, last_sign_in_at timestamptz, created_at timestamptz, updated_at timestamptz);
+  insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000f1', 'boss@x.com');"
 sed "s/YOUR_EMAIL_HERE/boss@x.com/" supabase/schema.sql | psql -q -v ON_ERROR_STOP=1
 sed "s/YOUR_EMAIL_HERE/boss@x.com/" supabase/schema.sql | psql -q -v ON_ERROR_STOP=1   # must be safe to run twice
 OUT=$(psql -f tests/rights.sql 2>&1)
@@ -36,4 +43,14 @@ check 'Only a manager can import data' "employee cannot import"
 check 'cycles_no_overlap' "overlapping cycles refused"
 check 'deliveries_liters_check' "bad import refused"
 check ' import | all data' "import recorded once in history"
+check 'Only a manager can manage accounts' "employee cannot manage accounts"
+check 'accounts_after_add=2' "manager adds an account"
+check 'password_is_hashed=true' "password is stored hashed and matches"
+check 'identity_rows=1' "new account can sign in with email"
+check 'at least 10 characters' "short password refused"
+check 'already has an account' "same email twice refused"
+check 'role_after_change=manager' "manager changes a role"
+check 'cannot remove your own account' "manager cannot remove themself"
+check 'cannot take the manager role away from yourself' "manager cannot demote themself"
+check 'left_after_remove=0/0' "removed account loses access and sign-in"
 [ $fail = 0 ] && echo "ALL RIGHTS TESTS PASSED" || { echo "SOME TESTS FAILED"; exit 1; }
