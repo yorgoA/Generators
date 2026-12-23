@@ -12,6 +12,7 @@ export PGHOST=$T PGPORT=54329 PGUSER=postgres PGOPTIONS='-c client_min_messages=
 # Stand-ins for what Supabase provides: the two roles and auth.jwt()
 psql -q -c "create role anon nologin; create role authenticated nologin; create schema auth;
   create function auth.jwt() returns jsonb language sql stable as \$\$ select nullif(current_setting('request.jwt.claims', true),'')::jsonb \$\$;
+  create function auth.uid() returns uuid language sql stable as \$\$ select nullif(auth.jwt() ->> 'sub','')::uuid \$\$;
   grant usage on schema auth to authenticated, anon;
   create schema extensions; create extension pgcrypto schema extensions;
   create table auth.users (instance_id uuid, id uuid primary key, aud text, role text, email text, encrypted_password text, email_confirmed_at timestamptz,
