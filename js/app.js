@@ -238,7 +238,7 @@
 
   V.health = () => {
     const hs = S.c.health();
-    return `<div class="head"><h1>Generator health</h1></div><div class="cols">${hs.map((h) => `<div class="card" style="margin:0">
+    return `<div class="head"><h1>Generator health</h1>${isMgr() ? '<span class="sp"></span><button class="primary" data-act="add-gen">+ Add generator</button>' : ''}</div><div class="cols">${hs.map((h) => `<div class="card" style="margin:0">
       <div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><h2 style="margin:0">${esc(h.gen.name)}</h2>${pill(h.overall)}</div>
       ${h.items.map((i) => { const pct = i.remaining == null || !i.interval ? 0 : Math.max(0, Math.min(100, (i.remaining / i.interval) * 100));
         return `<div class="h-item"><div class="top"><b>${i.label}</b>${pill(i.status)}</div><div class="bar"><i class="${i.status.k}" style="width:${i.status.k === 'bad' ? 100 : pct}%"></i></div>
@@ -286,7 +286,7 @@
       <tbody>${[...c.cycles].reverse().map((x) => `<tr><td><b>${esc(x.code)}</b></td><td>${esc((c.E.get(x.tank_id) || {}).name)}</td><td>${esc(x.month)} ${esc(x.year)}</td><td>${fdate(x.start_date)}</td><td>${fdate(x.end_date)}</td><td><span class="pill ${x.status === 'Open' ? 'ok' : 'missing'}">${esc(x.status)}</span></td>
         <td class="act"><button class="ghost" data-act="edit-cycle" data-id="${x.id}">Edit</button><button class="ghost danger" data-act="del-cycle" data-id="${x.id}">Delete</button></td></tr>`).join('') || '<tr><td colspan="7" class="empty">No cycle yet.</td></tr>'}</tbody></table></div></div>`;
     if (tab === 'users') body = `<div class="card"><div class="head" style="margin-bottom:12px"><h2 style="margin:0">Who can sign in</h2><span class="sp"></span><button class="primary" data-act="add-user">+ Add person</button></div>
-      <p class="small muted">A person signs in with the Google account of the email below. Employee: can add readings, deliveries and services, and see everything except Stock, Monthly report and Admin. Manager: everything, including corrections.</p>
+      <p class="small muted">A person signs in with their email and password. Employee: can add readings, deliveries and services, and see everything except Stock, Monthly report and Admin. Manager: everything, including corrections.</p>
       <div class="tw"><table><thead><tr><th>Email</th><th>Name</th><th>Access</th><th></th></tr></thead>
       <tbody>${S.db.profiles.map((p) => `<tr><td>${esc(p.email)}</td><td>${esc(p.full_name)}</td><td><span class="pill ${p.role === 'manager' ? 'warn' : 'ok'}" style="text-transform:capitalize">${esc(p.role)}</span></td>
         <td class="act">${p.email === S.me.email ? '<span class="small muted">you</span>' : `<button class="ghost" data-act="edit-user" data-id="${esc(p.email)}">Edit</button><button class="ghost danger" data-act="del-user" data-id="${esc(p.email)}">Remove</button>`}</td></tr>`).join('')}</tbody></table></div></div>`;
@@ -313,15 +313,31 @@
     const fields = [{ name: 'name', label: 'Name', value: e && e.name, required: true }];
     if (cat === 'generator') fields.push(
       { name: 'linked_tank_id', label: 'Linked tank', type: 'select', options: c.tanks.map((t) => [t.id, t.name]), value: e ? e.linked_tank_id : c.tanks[0] && c.tanks[0].id, required: true },
-      { name: 'capacity_kw', label: 'Capacity', type: 'number', value: e && e.capacity_kw },
+      { name: 'capacity_kw', label: 'Capacity (as on its plate)', type: 'number', value: e && e.capacity_kw, hint: 'Used to spot impossible kWh values.' },
       { name: 'oil_interval_h', label: 'Oil change every (hours)', type: 'number', value: e ? e.oil_interval_h : 300, required: true },
       { name: 'marwaha_interval_h', label: 'Marwaha change every (hours)', type: 'number', value: e ? e.marwaha_interval_h : 730, required: true },
       { name: 'sebabet_interval_h', label: 'Sebabet replacement every (hours)', type: 'number', value: e ? e.sebabet_interval_h : 1000, required: true });
     if (cat === 'tank') fields.push(
       { name: 'capacity_l', label: 'Tank size (litres)', type: 'number', value: e && e.capacity_l, hint: 'Used for the gauge on the dashboard.' },
       { name: 'reorder_level_l', label: 'Order diesel when below (litres)', type: 'number', value: e && e.reorder_level_l });
+    if (cat === 'generator' && !e) fields.push(
+      { name: 'start_hours', label: 'Hours meter today', type: 'number', hint: 'What its hours meter shows now. Work is counted from this value.' },
+      { name: 'start_kwh', label: 'kWh meter today', type: 'number', hint: 'What its kWh meter shows now.' });
     fields.push({ name: 'active', label: 'Active', type: 'select', options: [['yes', 'Yes'], ['no', 'No (hidden from daily entry)']], value: e && e.active === false ? 'no' : 'yes', required: true });
-    openForm({ title: (e ? 'Edit ' : 'Add ') + (cat === 'tank' ? 'tank' : 'generator'), fields, onSubmit: (v) => { v.active = v.active === 'yes'; return e ? Store.update('entities', e.id, v) : Store.insert('entities', { category: cat, linked_tank_id: null, ...v }); } });
+    openForm({ title: (e ? 'Edit ' : 'Add ') + (cat === 'tank' ? 'tank' : 'generator'), fields, note: e || cat !== 'generator' ? '' : 'It appears in Daily entry, Health and the reports as soon as you save.',
+      onSubmit: async (v) => {
+        v.active = v.active === 'yes';
+        const { start_hours: sh, start_kwh: sk, ...row } = v;
+        const same = S.db.entities.find((x) => x.id !== (e && e.id) && String(x.name).trim().toLowerCase() === String(row.name).trim().toLowerCase());
+        if (same) throw new Error(`"${same.name}" already exists. Choose another name.`);
+        if (e) return Store.update('entities', e.id, row);
+        const [made] = await Store.insert('entities', { category: cat, linked_tank_id: null, ...row });
+        // Starting meter values: saved as its first reading, so the first day of work is counted.
+        if (cat === 'generator' && (sh != null || sk != null)) {
+          try { await Store.insert('generator_readings', { date: today(), generator_id: made.id, tank_id: row.linked_tank_id, hours_reading: sh, kwh_reading: sk, notes: 'Starting meter values' }); }
+          catch (er) { await refresh(); throw new Error(`The generator was added, but its starting meter values were not saved (${er.message || er}). Enter them in Daily entry.`); }
+        }
+      } });
   }
   function cycleForm(x) {
     const c = S.c, now = new Date();
