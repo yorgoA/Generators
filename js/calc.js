@@ -89,7 +89,7 @@ window.Calc = (function () {
           if (d < 0 && d >= -tol) return { work: 0, days }; // a hair lower: reading noise, the meter did not move
           if (pend) {
             const d2 = v - pend.v, days2 = Math.max(1, dayDiff(pend.date, date));
-            if (d2 >= 0 && d2 <= bound(days2)) { const reset = pend.v < good.v; good = { v, date }; pend = null; return { work: d2, days: days2, reset }; }
+            if (d2 >= 0 && d2 <= bound(days2)) { const reset = pend.v < good.v; good = { v, date }; pend = null; return { work: d2, days: days2, reset, rebased: true }; }
           }
           pend = { v, date };
           return { work: 0, unknown: true, odd: d < 0 ? 'down' : 'jump', delta: d, days };
@@ -98,6 +98,7 @@ window.Calc = (function () {
       const stepH = meter((days) => 24 * days + 1, 1);
       const stepK = meter((days) => (g.capacity_kw ? g.capacity_kw * 1.1 * 24 * days : Infinity), 5);
       const mine = [];
+      let waiting = []; // rows whose kWh value was set aside, until we know what it was
       for (const r of rs) {
         const h = r.hours_reading == null ? null : Number(r.hours_reading);
         const k = r.kwh_reading == null ? null : Number(r.kwh_reading);
@@ -111,6 +112,21 @@ window.Calc = (function () {
           notes: r.notes, by: r.created_by, fuel: null, eff: null, status: null, tankDay: null, spread: false, raw: r,
         };
         rows.push(row); mine.push(row);
+        if (K.odd) waiting.push(row);
+        else if (!K.unknown && K.days != null) {
+          // The next good reading continues from the last good one: the odd values were typing
+          // mistakes, and this reading already holds the energy of those days.
+          if (!K.rebased) for (const w of waiting) w.kBridged = true;
+          waiting = [];
+        }
+      }
+      // A day whose kWh value could not be used, while the hours meter shows the generator ran:
+      // its energy is estimated from its hours and its own usual output, so that it still gets
+      // its share of the diesel. Marked as estimated everywhere.
+      const usual = mine.filter((r) => !r.kUnknown && r.workK > 0 && r.workH > 1).map((r) => r.workK / r.workH).sort((a, b) => a - b);
+      const kw = usual.length >= 5 ? usual[Math.floor(usual.length / 2)] : null;
+      if (kw) for (const r of mine) {
+        if (r.oddK && !r.kBridged && !r.hUnknown && r.workH > 0.5) { r.workK = r.workH * kw; r.kEstimated = true; r.kUnknown = false; r.usualKw = kw; }
       }
       rowsOfGen.set(g.id, mine);
     }
@@ -127,7 +143,7 @@ window.Calc = (function () {
         const grp = [];
         while (p < mine.length && mine[p].date <= day.date) grp.push(mine[p++]);
         for (const r of grp) { r.tankDay = day; r.spread = r.date !== day.date; }
-        day.kwh = sum(grp, 'workK'); day.hours = sum(grp, 'workH');
+        day.kwh = sum(grp, 'workK'); day.hours = sum(grp, 'workH'); day.kwhEst = sum(grp.filter((r) => r.kEstimated), 'workK');
         if (i === 0 || day.consumed == null || day.consumed <= 0) return;
         const idle = grp.filter((r) => !r.kUnknown && r.workK <= 0);
         const working = grp.filter((r) => r.workK > 0);
@@ -221,7 +237,7 @@ window.Calc = (function () {
         const days = tankDays.filter((d) => d.tank.id === c.tank_id && inC(d.date));
         const measured = days.filter((d) => d.consumed != null);
         const consumed = sum(measured, 'consumed'), kwh = sum(days, 'kwh');
-        return { cycle: c, tank: t, delivered, deliveredUsd, unpricedL: delivered - pricedL, price, consumed, kwh, kwhMeasured: sum(measured, 'kwh'), hours: sum(days, 'hours'),
+        return { cycle: c, tank: t, delivered, deliveredUsd, unpricedL: delivered - pricedL, price, consumed, kwh, kwhEstimated: sum(days, (d) => d.kwhEst || 0), kwhMeasured: sum(measured, 'kwh'), hours: sum(days, 'hours'),
           cost: price == null ? null : consumed * price, eff: consumed > 0 ? sum(measured, 'kwh') / consumed : null };
       });
       const priceOf = new Map(sites.map((s) => [s.tank.id, s.price]));
@@ -229,9 +245,9 @@ window.Calc = (function () {
         const rs = rows.filter((r) => r.gen.id === g.id && r.cycle && r.cycle.code === code);
         const kwh = sum(rs, 'workK'), fuel = sum(rs, 'fuel'), kwhFuelled = sum(rs.filter((r) => r.fuel != null), 'workK');
         const price = rs.length && rs[0].tank ? priceOf.get(rs[0].tank.id) : null;
-        return { gen: g, days: rs.length, hours: sum(rs, 'workH'), kwh, fuel, eff: fuel > 0 ? kwhFuelled / fuel : null, cost: price == null ? null : fuel * price };
+        return { gen: g, days: rs.length, hours: sum(rs, 'workH'), kwh, kwhEstimated: sum(rs.filter((r) => r.kEstimated), 'workK'), fuel, eff: fuel > 0 ? kwhFuelled / fuel : null, cost: price == null ? null : fuel * price };
       }).filter((x) => x.days > 0);
-      const tot = { kwh: sum(sites, 'kwh'), consumed: sum(sites, 'consumed'), delivered: sum(sites, 'delivered'), deliveredUsd: sum(sites, 'deliveredUsd'), unpricedL: sum(sites, 'unpricedL'),
+      const tot = { kwh: sum(sites, 'kwh'), kwhEstimated: sum(sites, 'kwhEstimated'), consumed: sum(sites, 'consumed'), delivered: sum(sites, 'delivered'), deliveredUsd: sum(sites, 'deliveredUsd'), unpricedL: sum(sites, 'unpricedL'),
         cost: sites.some((s) => s.cost != null) ? sum(sites, 'cost') : null, costPartial: sites.some((s) => s.cost == null && s.consumed > 0) };
       tot.eff = tot.consumed > 0 ? sum(sites, 'kwhMeasured') / tot.consumed : null;
       return { code, sites, perGen, tot };
@@ -278,7 +294,7 @@ window.Calc = (function () {
         for (const [o, name, val, unit] of [[r.oddH, 'Hours', r.hours, 'h'], [r.oddK, 'kWh', r.kwh, 'kWh']]) {
           if (!o) continue;
           if (o.odd === 'down') add('bad', 'Meter went down', r.date, r.gen.name, `${name} meter reads ${val}, lower than the reading before. Typing mistake, or meter reset/replaced? This reading is not counted.`, tk);
-          else add('bad', 'Impossible jump', r.date, r.gen.name, `${name} meter went up by ${Math.round(o.delta).toLocaleString('en-US')} ${unit} in ${o.days} day(s): more than is possible. Typing mistake? This reading is not counted.`, tk);
+          else add('bad', 'Impossible jump', r.date, r.gen.name, `${name} meter went up by ${Math.round(o.delta).toLocaleString('en-US')} ${unit} in ${o.days} day(s): more than is possible. Typing mistake? This reading is not counted.${name === 'kWh' && r.kEstimated ? ` Its energy is estimated from the hours run (${r.workH.toFixed(1)} h at its usual ${Math.round(r.usualKw)} kW).` : ''}`, tk);
         }
         if (r.resetH || r.resetK) add('warn', 'Meter restarted', r.date, r.gen.name, `${r.resetH ? 'Hours' : 'kWh'} meter continues from a lower value: counted as a replaced or reset meter.`, tk);
         if (r.gapDays && r.workH > 24 * r.gapDays + 0.5) add('bad', 'Too many hours', r.date, r.gen.name, `${r.workH.toFixed(1)} working hours in ${r.gapDays} day(s): more than the time elapsed.`, tk);

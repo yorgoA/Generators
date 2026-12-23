@@ -159,7 +159,8 @@
   X.reportExtra = () => {
     const cmp = S.c.cycleCompare().sort((a, b) => ((a.start || '') < (b.start || '') ? -1 : 1)).slice(-12);
     const r = S.c.report(S.f.rcode);
-    const note = r.tot.unpricedL > 0 || r.tot.costPartial ? `<div class="demo-bar">${r.tot.costPartial ? 'Fuel cost is incomplete: a site has no delivery price yet. ' : ''}${r.tot.unpricedL > 0 ? `${fmt(r.tot.unpricedL)} L were delivered without a price in this cycle: they are left out of the average price. Add the prices in Deliveries.` : ''}</div>` : '';
+    const est = r.tot.kwhEstimated > 0 ? `<div class="demo-bar">${fmt(r.tot.kwhEstimated)} kWh of this cycle are estimated (marked ≈): on those days a kWh meter value was impossible, so the energy is worked out from the hours run. See Checks for the days concerned.</div>` : '';
+    const note = est + (r.tot.unpricedL > 0 || r.tot.costPartial ? `<div class="demo-bar">${r.tot.costPartial ? 'Fuel cost is incomplete: a site has no delivery price yet. ' : ''}${r.tot.unpricedL > 0 ? `${fmt(r.tot.unpricedL)} L were delivered without a price in this cycle: they are left out of the average price. Add the prices in Deliveries.` : ''}</div>` : '');
     if (cmp.length < 2) return note;
     const delta = (cur, prev, lowerIsBetter) => { if (!prev || !cur) return ''; const p = ((cur - prev) / prev) * 100; if (!isFinite(p) || Math.abs(p) < 0.5) return ''; const good = lowerIsBetter ? p < 0 : p > 0; return ` <span class="delta ${good ? 'up' : 'down'}">${p > 0 ? '+' : ''}${p.toFixed(0)}%</span>`; };
     return `${note}<div class="card"><h2>Cycle by cycle</h2>${Charts.bars(cmp.map((x) => ({ label: x.code, values: [x.kwh, x.consumed] })), ['kWh produced', 'Diesel consumed (L)'], { title: 'Cycles' })}

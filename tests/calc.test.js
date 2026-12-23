@@ -190,5 +190,26 @@ near('Replaced meter: hours counted after it', x.rows.find((q) => q.date === '20
 // A Sunday without reading is not a mistake
 d = mk(); R(d, '2026-03-01', 'A', 100, 1000); R(d, '2026-03-03', 'A', 140, 14000);
 near('Two-day gap: 13000 kWh accepted', kw(d, 'A'), 13000);
+
+// ---- kWh estimated from hours when the kWh meter cannot be trusted ----------
+console.log('-- Estimated kWh');
+d = mk(); L(d, '2026-03-01', 20000);
+for (let i = 1; i <= 8; i++) { R(d, `2026-03-0${i}`, 'A', 100 + i * 10, 1000 + i * 2000); R(d, `2026-03-0${i}`, 'B', 100 + i * 10, 1000 + i * 2000); } // both run 10 h a day at 200 kW
+R(d, '2026-03-09', 'A', 190, 19000); R(d, '2026-03-09', 'B', 190, 500000);   // B's meter jumps for good
+R(d, '2026-03-10', 'A', 200, 21000); R(d, '2026-03-10', 'B', 200, 502000);
+L(d, '2026-03-08', 13000); L(d, '2026-03-09', 12000); L(d, '2026-03-10', 11000);
+x = Calc.build(d);
+let rb = x.rows.find((q) => q.date === '2026-03-09' && q.gen.id === 'B');
+is('Jump for good: that day is estimated', rb.kEstimated, true);
+near('Jump for good: 10 h at its usual 200 kW', rb.workK, 2000);
+near('Jump for good: diesel shared fairly (half each)', rb.fuel, 500);
+near('Jump for good: the other generator is not overcharged', x.rows.find((q) => q.date === '2026-03-09' && q.gen.id === 'A').eff, 4);
+near('Jump for good: report says how much is estimated', x.report('3_26').tot.kwhEstimated, 2000);
+// A typing mistake corrected the next day is NOT estimated: the next reading already holds that energy
+d = mk(); for (let i = 1; i <= 8; i++) R(d, `2026-03-0${i}`, 'A', 100 + i * 10, 1000 + i * 2000);
+R(d, '2026-03-09', 'A', 190, 190000); R(d, '2026-03-10', 'A', 200, 21000);
+x = Calc.build(d);
+is('Typing mistake: not estimated', !!x.rows.find((q) => q.date === '2026-03-09').kEstimated, false);
+near('Typing mistake: total stays the real 18000 (3000 to 21000)', kw(d, 'A'), 18000);
 console.log(`\n${n - failed}/${n} passed`);
 process.exit(failed ? 1 : 0);
