@@ -60,7 +60,7 @@ is('Cycle found from the date (27 Feb, Mrah)', row('2026-02-27', 'a').cycle.code
 is('Cycle found from the date (27 Feb, Printania)', row('2026-02-27', 'g1').cycle.code, '2_26');
 console.log('-- Corrected behaviour');
 near('Delivery day: consumed = 5248 + 4000 - 8288', row('2026-03-02', 'a').tankDay.consumed, 960);
-is('Meter replaced: flagged', row('2026-03-03', 'b').resetH, true);
+is('Meter lower than before: set aside until the next reading', row('2026-03-03', 'b').oddH.odd, 'down');
 near('Meter replaced: no negative hours', row('2026-03-03', 'b').workH, 0);
 const st = c.stock().find((s) => s.cycle.id === 'c1');
 near('Stock: consumed counted once per tank (144+320+960+288)', st.consumed, 1712);
@@ -167,5 +167,28 @@ d = mk(); L(d, '2026-03-01', 10000); L(d, '2026-03-02', 9000);
 R(d, '2026-03-01', 'A', 100, 1000, { tank_id: 'T' }); R(d, '2026-03-02', 'A', 110, 4400, { tank_id: 'T' });
 d.entities.find((e) => e.id === 'A').linked_tank_id = 'T9';
 near('Moved generator: old site keeps its kWh', Calc.build(d).report('3_26').sites[0].kwh, 3400);
+
+// ---- Meter mistakes found in the real sheet ---------------------------------
+console.log('-- Meter mistakes');
+const kw = (d, id) => Calc.build(d).rows.filter((q) => q.gen.id === id).reduce((t, q) => t + q.workK, 0);
+// One extra digit typed, corrected the next day: the bad value is skipped
+d = mk(); R(d, '2026-03-01', 'A', 100, 2600000); R(d, '2026-03-02', 'A', 110, 26058203); R(d, '2026-03-03', 'A', 120, 2606000); R(d, '2026-03-04', 'A', 130, 2609000);
+near('Extra digit: total kWh is the real 9000', kw(d, 'A'), 9000);
+is('Extra digit: listed in checks', Calc.build(d).checks('2026-03-10').some((q) => q.type === 'Impossible jump' && q.date === '2026-03-02'), true);
+// 0 typed instead of the meter value
+d = mk(); R(d, '2026-03-01', 'A', 100, 1582000); R(d, '2026-03-02', 'A', 110, 0); R(d, '2026-03-03', 'A', 120, 1588000);
+near('Zero typed: total kWh is the real 6000', kw(d, 'A'), 6000);
+// The meter itself jumps and stays there: the jump is not counted, the following days are
+d = mk(); R(d, '2026-03-01', 'A', 100, 1609000); R(d, '2026-03-02', 'A', 110, 1699000); R(d, '2026-03-03', 'A', 120, 1702000);
+near('Meter jumped for good: only the 3000 after it counts', kw(d, 'A'), 3000);
+// Meter replaced: counting restarts from the new meter
+d = mk(); R(d, '2026-03-01', 'A', 9634, 1601000); R(d, '2026-03-02', 'A', 649, 10); R(d, '2026-03-03', 'A', 659, 3010);
+x = Calc.build(d);
+near('Replaced meter: kWh restart from the new meter', kw(d, 'A'), 3000);
+is('Replaced meter: recognised', x.rows.find((q) => q.date === '2026-03-03').resetH, true);
+near('Replaced meter: hours counted after it', x.rows.find((q) => q.date === '2026-03-03').workH, 10);
+// A Sunday without reading is not a mistake
+d = mk(); R(d, '2026-03-01', 'A', 100, 1000); R(d, '2026-03-03', 'A', 140, 14000);
+near('Two-day gap: 13000 kWh accepted', kw(d, 'A'), 13000);
 console.log(`\n${n - failed}/${n} passed`);
 process.exit(failed ? 1 : 0);

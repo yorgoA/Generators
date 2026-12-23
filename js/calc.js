@@ -75,21 +75,39 @@ window.Calc = (function () {
     const rowsOfGen = new Map(); // generator id -> rows, oldest first
     for (const g of gens) {
       const rs = db.generator_readings.filter((r) => r.generator_id === g.id).sort(byDate);
-      let ph = null, pk = null, pd = null;
+      // A meter only goes up, and only as fast as the machine allows. A value that breaks
+      // this is set aside: if the next reading fits the last good one it was a typing
+      // mistake and is skipped; if the next reading fits the odd one, the meter itself
+      // changed (replaced, reset, jumped) and counting restarts from there.
+      const meter = (bound, tol) => {
+        let good = null, pend = null;
+        return (v, date) => {
+          if (v == null) return { work: 0, unknown: true };
+          if (!good) { good = { v, date }; return { work: 0, days: null }; }
+          const days = Math.max(1, dayDiff(good.date, date)), d = v - good.v;
+          if (d >= 0 && d <= bound(days)) { good = { v, date }; pend = null; return { work: d, days }; }
+          if (d < 0 && d >= -tol) return { work: 0, days }; // a hair lower: reading noise, the meter did not move
+          if (pend) {
+            const d2 = v - pend.v, days2 = Math.max(1, dayDiff(pend.date, date));
+            if (d2 >= 0 && d2 <= bound(days2)) { const reset = pend.v < good.v; good = { v, date }; pend = null; return { work: d2, days: days2, reset }; }
+          }
+          pend = { v, date };
+          return { work: 0, unknown: true, odd: d < 0 ? 'down' : 'jump', delta: d, days };
+        };
+      };
+      const stepH = meter((days) => 24 * days + 1, 1);
+      const stepK = meter((days) => (g.capacity_kw ? g.capacity_kw * 1.1 * 24 * days : Infinity), 5);
       const mine = [];
       for (const r of rs) {
         const h = r.hours_reading == null ? null : Number(r.hours_reading);
         const k = r.kwh_reading == null ? null : Number(r.kwh_reading);
-        let workH = 0, workK = 0, resetH = false, resetK = false;
-        if (h != null && ph != null) { workH = h - ph; if (workH < 0) { workH = 0; resetH = true; } }
-        if (k != null && pk != null) { workK = k - pk; if (workK < 0) { workK = 0; resetK = true; } }
-        const gapDays = pd ? dayDiff(pd, r.date) : null;
-        if (h != null) { ph = h; pd = r.date; }
-        if (k != null) pk = k;
+        const H = stepH(h, r.date), K = stepK(k, r.date);
+        const workH = H.work, workK = K.work, resetH = !!H.reset, resetK = !!K.reset;
+        const gapDays = H.days || K.days || null;
         const tankId = r.tank_id || g.linked_tank_id; // the tank it was feeding from on that day
         const row = {
           id: r.id, date: r.date, gen: g, tank: E.get(tankId) || null, cycle: tankId ? cycleFor(tankId, r.date) : null,
-          hours: h, kwh: k, workH, workK, resetH, resetK, gapDays, kUnknown: k == null, hUnknown: h == null,
+          hours: h, kwh: k, workH, workK, resetH, resetK, gapDays, kUnknown: !!K.unknown, hUnknown: !!H.unknown, oddH: H.odd ? H : null, oddK: K.odd ? K : null,
           notes: r.notes, by: r.created_by, fuel: null, eff: null, status: null, tankDay: null, spread: false, raw: r,
         };
         rows.push(row); mine.push(row);
@@ -257,11 +275,16 @@ window.Calc = (function () {
       for (const r of rows) {
         const tk = r.tank && r.tank.id;
         if (!r.cycle) add('bad', 'No cycle', r.date, r.gen.name, 'No cycle covers this date. Create or extend the cycle in Admin.', tk);
-        if (r.resetH || r.resetK) add('warn', 'Meter went down', r.date, r.gen.name, `${r.resetH ? 'Hours' : 'kWh'} meter is lower than the previous reading. Typing mistake, or meter reset/replaced?`, tk);
+        for (const [o, name, val, unit] of [[r.oddH, 'Hours', r.hours, 'h'], [r.oddK, 'kWh', r.kwh, 'kWh']]) {
+          if (!o) continue;
+          if (o.odd === 'down') add('bad', 'Meter went down', r.date, r.gen.name, `${name} meter reads ${val}, lower than the reading before. Typing mistake, or meter reset/replaced? This reading is not counted.`, tk);
+          else add('bad', 'Impossible jump', r.date, r.gen.name, `${name} meter went up by ${Math.round(o.delta).toLocaleString('en-US')} ${unit} in ${o.days} day(s): more than is possible. Typing mistake? This reading is not counted.`, tk);
+        }
+        if (r.resetH || r.resetK) add('warn', 'Meter restarted', r.date, r.gen.name, `${r.resetH ? 'Hours' : 'kWh'} meter continues from a lower value: counted as a replaced or reset meter.`, tk);
         if (r.gapDays && r.workH > 24 * r.gapDays + 0.5) add('bad', 'Too many hours', r.date, r.gen.name, `${r.workH.toFixed(1)} working hours in ${r.gapDays} day(s): more than the time elapsed.`, tk);
         if (r.gen.capacity_kw && r.workH > 0.5 && r.workK > r.gen.capacity_kw * r.workH * 1.1) add('bad', 'Too many kWh', r.date, r.gen.name, `${Math.round(r.workK)} kWh in ${r.workH.toFixed(1)} h is above the generator capacity (${r.gen.capacity_kw}).`, tk);
         if (r.workK > 0 && r.workH === 0 && r.gapDays && !r.hUnknown) add('warn', 'kWh without hours', r.date, r.gen.name, 'kWh were produced but the hours meter did not move.', tk);
-        if (r.kUnknown || r.hUnknown) add('warn', 'Meter missing', r.date, r.gen.name, `${r.kUnknown ? 'kWh' : 'Hours'} meter was not entered${r.kUnknown ? ': this generator gets no diesel share that day' : ''}.`, tk);
+        if ((r.kUnknown && !r.oddK) || (r.hUnknown && !r.oddH)) add('warn', 'Meter missing', r.date, r.gen.name, `${r.kUnknown ? 'kWh' : 'Hours'} meter was not entered${r.kUnknown ? ': this generator gets no diesel share that day' : ''}.`, tk);
         if (r.tank && !r.tankDay) add('warn', 'No tank level', r.date, r.gen.name, 'Generator meters entered, but no tank level on or after that day: diesel cannot be worked out yet.', tk);
         else if (r.spread) add('warn', 'No tank level', r.date, r.gen.name, `No tank level that day: its diesel is worked out with the level of ${r.tankDay.date}.`, tk);
         if (r.status && r.status.k === 'bad') add('warn', 'Efficiency', r.date, r.gen.name, `${r.eff.toFixed(2)} kWh per litre: ${r.status.t.toLowerCase()}.`, tk);
