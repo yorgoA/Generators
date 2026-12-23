@@ -1,0 +1,214 @@
+// Dashboard, data checks, problem reports, cycle closing, change history, exports.
+(function () {
+  const { S, V, A, X, NAV, $, esc, fmt, usd, fdate, today, isMgr, pill, opts, toast, openForm, refresh, render } = App;
+  const { addDays } = Calc;
+  const WD = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+
+  // ---- Issues (computed once per data load) -----------------------------------
+  let memo = { c: null, list: null };
+  function issues() {
+    if (memo.c !== S.c) memo = { c: S.c, list: S.c.checks(today()) };
+    return memo.list;
+  }
+  const openFlags = () => S.db.flags.filter((f) => f.status === 'open').sort((a, b) => ((a.created_at || '') < (b.created_at || '') ? 1 : -1));
+  const recentBad = () => issues().filter((i) => i.sev === 'bad' && i.date >= addDays(today(), -30)).length + openFlags().length;
+
+  NAV.splice(NAV.findIndex((n) => n.id === 'stock'), 0, { id: 'checks', label: 'Checks', mgr: true, badge: () => { const n = recentBad(); return n ? `<span class="badge">${n}</span>` : ''; } });
+
+  // ---- Dashboard ---------------------------------------------------------------
+  V.dashboard = () => {
+    const c = S.c, t = today();
+    const cur = c.tanks.map((tk) => c.cycleFor(tk.id, t)).find(Boolean);
+    const code = cur ? cur.code : c.codes[0];
+    const rep = code ? c.report(code) : null;
+    const tanks = c.tankStatus(t);
+    const alerts = c.health().flatMap((h) => h.items.filter((i) => i.status.k !== 'ok').map((i) => ({ h, i })))
+      .sort((a, b) => (a.i.remaining == null ? 1e9 : a.i.remaining) - (b.i.remaining == null ? 1e9 : b.i.remaining));
+    const todo = c.tanks.filter((tk) => tk.active !== false).map((tk) => {
+      const gens = c.gens.filter((g) => g.linked_tank_id === tk.id && g.active !== false);
+      const done = gens.filter((g) => S.db.generator_readings.some((r) => r.date === t && r.generator_id === g.id)).length;
+      return { tk, done, total: gens.length };
+    });
+    const lastDate = c.tankDays[0] && c.tankDays[0].date;
+    const win = lastDate ? c.tankDays.filter((d) => d.date > addDays(lastDate, -30)) : [];
+    const series = (f) => c.tanks.map((tk) => ({ name: tk.name, pts: win.filter((d) => d.tank.id === tk.id).map((d) => ({ x: d.date, y: f(d) })) })).filter((s) => s.pts.length);
+    const bad = isMgr() ? issues().filter((i) => i.date >= addDays(t, -30)) : [];
+    const byType = {};
+    for (const i of bad) byType[i.type] = (byType[i.type] || 0) + 1;
+
+    return `<div class="head"><h1>Dashboard</h1><span class="muted">${fdate(t)}</span></div>
+    ${rep ? `<div class="grid">
+      <div class="kpi"><span>Energy, cycle ${esc(code)}</span><b>${fmt(rep.tot.kwh)}</b><em>kWh produced</em></div>
+      <div class="kpi"><span>Diesel consumed</span><b>${fmt(rep.tot.consumed)}</b><em>litres · ${fmt(rep.tot.delivered)} L delivered</em></div>
+      <div class="kpi"><span>Efficiency</span><b>${fmt(rep.tot.eff, 2)}</b><em>kWh per litre ${pill(Calc.effStatus(rep.tot.eff))}</em></div>
+      <div class="kpi"><span>Fuel cost</span><b>${usd(rep.tot.cost)}</b><em>${rep.tot.kwh > 0 && rep.tot.cost != null ? '$' + fmt(rep.tot.cost / rep.tot.kwh, 3) + ' per kWh' : rep.tot.cost == null ? 'no delivery price yet' : ''}</em></div></div>`
+      : `<div class="card empty">No cycle yet. ${isMgr() ? 'Create one in Admin, or import your Excel file there.' : ''}</div>`}
+    <div class="cols" style="margin-bottom:16px">${tanks.map((x) => `<div class="card" style="margin:0">
+      <div class="rowsb"><h2 style="margin:0">${esc(x.tank.name)}</h2>${pill(x.status)}</div>
+      ${x.level == null ? '<p class="muted">No tank level entered yet.</p>' : `<div class="big">${x.estimated ? '≈ ' : ''}${fmt(x.level)} <small>litres${x.capacity ? ' of ' + fmt(x.capacity) : ''}</small></div>
+      ${x.pct != null ? `<div class="bar tall"><i class="${x.status.k}" style="width:${x.pct}%"></i>${x.reorder && x.capacity ? `<u style="left:${Math.min(100, (x.reorder / x.capacity) * 100)}%" title="Order level"></u>` : ''}</div>` : ''}
+      <div class="small muted">${x.perDay ? `About ${fmt(x.perDay)} L per day lately · <b>${fmt(x.daysLeft, 1)} days left</b> (empty around ${fdate(x.emptyOn)})` : 'Not enough history for a forecast'} · ${x.estimated ? `estimated from ${fmt(x.measured)} L measured on ${fdate(x.lastDate)}${x.elapsed ? ` (${x.elapsed} day${x.elapsed > 1 ? 's' : ''} ago)` : ''}${x.pending ? `, plus ${fmt(x.pending)} L delivered since` : ''}` : `measured ${fdate(x.lastDate)}`}${!x.capacity && isMgr() ? ' · set the tank size in Admin for a gauge' : ''}</div>`}</div>`).join('')}</div>
+    <div class="cols">
+      <div class="card"><h2>Today's readings</h2><ul class="alerts">${todo.map((x) => `<li><span>${esc(x.tk.name)}</span>
+        ${x.done >= x.total && x.total ? '<span class="pill ok">Done</span>' : `<a href="#entry" data-act="go-entry" data-id="${x.tk.id}"><span class="pill ${x.done ? 'warn' : 'missing'}">${x.done}/${x.total} entered · enter now</span></a>`}</li>`).join('') || '<li class="muted">No site yet.</li>'}</ul>
+        ${isMgr() ? `<h2 style="margin-top:16px">Data checks, last 30 days</h2><ul class="alerts">${Object.entries(byType).map(([k, n]) => `<li><span>${esc(k)}</span><span class="pill ${bad.find((i) => i.type === k).sev}">${n}</span></li>`).join('') || '<li class="muted">Nothing to check.</li>'}
+          ${openFlags().length ? `<li><span>Problems reported by the team</span><span class="pill bad">${openFlags().length}</span></li>` : ''}</ul><p style="margin:10px 0 0"><a href="#checks">Open Checks</a></p>` : ''}</div>
+      <div class="card"><h2>Maintenance</h2><ul class="alerts">${alerts.slice(0, 9).map(({ h, i }) => `<li><span>${esc(h.gen.name)} · ${i.label}</span>
+        <span>${i.remaining != null ? `<span class="muted small">${i.remaining < 0 ? fmt(-i.remaining) + ' h late' : fmt(i.remaining) + ' h' + (i.dueDays != null ? ', ~' + fmt(i.dueDays) + ' d' : '')}&nbsp;</span>` : ''}${pill(i.status)}</span></li>`).join('') || '<li class="muted">Everything is up to date.</li>'}</ul>
+        <p style="margin:10px 0 0"><a href="#health">Open Health</a></p></div>
+    </div>
+    <div class="cols">
+      <div class="card"><h2>Energy per day (kWh), last 30 days</h2>${Charts.line(series((d) => d.kwh), { title: 'kWh per day' })}</div>
+      <div class="card"><h2>Efficiency (kWh per litre)</h2>${Charts.line(series((d) => (d.consumed > 0 && d.kwh > 0 ? d.kwh / d.consumed : null)), { band: [3.4, 4.5], min: 2, fmt: (v) => v.toFixed(2), title: 'kWh per litre' })}<div class="small muted">Green band = optimal (3.4 to 4.5).</div></div>
+    </div>
+    <div class="card"><h2>Last days per site</h2><div class="tw"><table><thead><tr><th>Date</th><th>Site</th><th>Cycle</th><th class="num">kWh</th><th class="num">Hours</th><th class="num">Diesel used (L)</th><th class="num">Delivered (L)</th><th class="num">Tank level (L)</th><th class="num">kWh/L</th></tr></thead>
+      <tbody>${c.tankDays.slice(0, 10).map((d) => `<tr><td>${fdate(d.date)}</td><td>${esc(d.tank.name)}</td><td>${esc(d.cycle ? d.cycle.code : '–')}</td><td class="num">${fmt(d.kwh, 1)}</td><td class="num">${fmt(d.hours, 2)}</td><td class="num">${fmt(d.consumed)}</td><td class="num">${d.delivered ? fmt(d.delivered) : ''}</td><td class="num">${fmt(d.level)}</td><td class="num">${d.consumed > 0 ? fmt(d.kwh / d.consumed, 2) : '–'}</td></tr>`).join('') || '<tr><td colspan="9" class="empty">No readings yet.</td></tr>'}</tbody></table></div></div>`;
+  };
+
+  // ---- Checks (manager) ---------------------------------------------------------
+  V.checks = () => {
+    const f = S.f, t = today(), period = f.cperiod || '30';
+    let list = issues().filter((i) => period === 'all' || i.date >= addDays(t, -Number(period)));
+    const types = [...new Set(list.map((i) => i.type))].sort();
+    if (f.ctype && !types.includes(f.ctype)) f.ctype = null;
+    if (f.ctype) list = list.filter((i) => i.type === f.ctype);
+    if (f.csev) list = list.filter((i) => i.sev === f.csev);
+    const flags = openFlags(), shown = list.slice(0, 300);
+    return `<div class="head"><h1>Checks</h1></div>
+    <p class="muted" style="margin-top:-8px">Everything that looks wrong or is missing, found automatically. Fix the entry (Readings → Edit, or the day in Daily entry) and the line disappears.</p>
+    ${flags.length ? `<div class="card"><h2>Reported by the team</h2><ul class="alerts">${flags.map((x) => `<li><span><b>${esc((S.c.E.get(x.entity_id) || {}).name || 'General')}</b>${x.date ? ' · ' + fdate(x.date) : ''}<br>${esc(x.message)}<br><span class="small muted">by ${esc(x.created_by)}</span></span>
+      <button data-act="resolve-flag" data-id="${x.id}">Mark as solved</button></li>`).join('')}</ul></div>` : ''}
+    <div class="filters">
+      <div><label>Period</label><select data-f="cperiod">${opts([['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days'], ['all', 'Everything']], period)}</select></div>
+      <div><label>Kind</label><select data-f="ctype">${opts(types.map((x) => [x, x]), f.ctype, 'All kinds')}</select></div>
+      <div><label>Severity</label><select data-f="csev">${opts([['bad', 'To fix'], ['warn', 'To look at']], f.csev, 'All')}</select></div>
+    </div>
+    <div class="card"><div class="tw" style="border-top:0;margin-top:-16px"><table><thead><tr><th>Date</th><th>Severity</th><th>Kind</th><th>Where</th><th>What</th><th></th></tr></thead>
+      <tbody>${shown.map((i) => `<tr><td>${fdate(i.date)}</td><td><span class="pill ${i.sev}">${i.sev === 'bad' ? 'To fix' : 'To look at'}</span></td><td>${esc(i.type)}</td><td>${esc(i.who)}</td><td class="wrap">${esc(i.msg)}</td>
+        <td class="act">${i.tankId ? `<button class="ghost" data-act="open-day" data-id="${i.date}|${i.tankId}">Open day</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">No problem found for this filter.</td></tr>'}</tbody></table></div></div>
+    ${list.length > shown.length ? `<p class="muted small">Showing the first ${shown.length} of ${list.length}. Narrow the filter to see the rest.</p>` : ''}`;
+  };
+
+  // ---- Daily entry extras ---------------------------------------------------------
+  X.entryStrip = () => {
+    const st = S.entry, c = S.c, t = today();
+    const gens = c.gens.filter((g) => g.linked_tank_id === st.tank && g.active !== false);
+    const end = st.date > addDays(t, -7) ? t : addDays(st.date, 7);
+    let cells = '';
+    for (let n = -13; n <= 0; n++) {
+      const d = addDays(end, n);
+      const done = gens.filter((g) => S.db.generator_readings.some((r) => r.date === d && r.generator_id === g.id)).length;
+      const lvl = S.db.tank_readings.some((r) => r.date === d && r.tank_id === st.tank);
+      const k = done >= gens.length && lvl && gens.length ? 'ok' : done || lvl ? 'warn' : d === t ? 'todo' : 'bad';
+      cells += `<button class="day ${k}${d === st.date ? ' sel' : ''}" data-act="pick-day" data-id="${d}" title="${fdate(d)}: ${k === 'ok' ? 'complete' : k === 'warn' ? 'incomplete' : 'nothing entered'}"><small>${WD[new Date(d + 'T00:00:00Z').getUTCDay()]}</small>${+d.slice(8)}</button>`;
+    }
+    return `<div class="strip"><button data-act="day-step" data-id="-1" aria-label="Previous day">‹</button>${cells}<button data-act="day-step" data-id="1" aria-label="Next day"${st.date >= t ? ' disabled' : ''}>›</button></div>
+      <div class="small muted" style="margin:-8px 0 14px"><span class="dot ok"></span> complete <span class="dot warn"></span> incomplete <span class="dot bad"></span> nothing entered</div>`;
+  };
+  A['pick-day'] = (d) => { S.entry.date = d; render(); };
+  A['day-step'] = (n) => { const d = addDays(S.entry.date, Number(n)); if (d <= today()) { S.entry.date = d; render(); } };
+  A['open-day'] = (id) => { const [date, tank] = id.split('|'); S.entry = { date, tank, seen: today() }; location.hash = '#entry'; render(); };
+
+  // ---- Problem reports ---------------------------------------------------------------
+  A.flag = () => {
+    const c = S.c;
+    openForm({ title: 'Report a problem', note: 'Use this when a saved value is wrong or something looks unusual. The manager is notified and can correct it.', submitLabel: 'Send', fields: [
+      { name: 'date', label: 'Day concerned', type: 'date', value: S.entry.date || today() },
+      { name: 'entity_id', label: 'Generator or tank', type: 'select', options: [...c.tanks, ...c.gens].map((e) => [e.id, e.name]), value: null },
+      { name: 'message', label: 'What is wrong?', type: 'textarea', required: true },
+    ], onSubmit: (v) => Store.insert('flags', { ...v, status: 'open', resolved_by: null }) });
+  };
+  A['resolve-flag'] = async (id) => {
+    try { await Store.update('flags', id, { status: 'resolved', resolved_by: S.me.email }); await refresh(); toast('Marked as solved'); } catch (e) { toast(e.message, true); }
+  };
+
+  // ---- Close a cycle ---------------------------------------------------------------
+  function nextCode(code) {
+    const m = /^(\d{1,2})_(\d{2})$/.exec(code);
+    if (!m) return code + '_next';
+    return +m[1] >= 12 ? `1_${String(+m[2] + 1).padStart(2, '0')}` : `${+m[1] + 1}_${m[2]}`;
+  }
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  A['close-cycle'] = (id) => {
+    const x = S.db.cycles.find((cy) => cy.id === id), tank = S.c.E.get(x.tank_id);
+    const lastLevel = S.c.tankDays.find((d) => d.tank.id === x.tank_id);
+    openForm({ title: `Close cycle ${x.code} · ${tank.name}`, submitLabel: 'Close cycle', fields: [
+      { name: 'end_date', label: 'Last day of the cycle', type: 'date', value: x.end_date || today(), required: true },
+      { name: 'physical_check', label: 'Physical check: measured stock (litres)', type: 'number', value: x.physical_check, hint: lastLevel ? `Last tank level entered: ${fmt(lastLevel.level)} L on ${fdate(lastLevel.date)}` : '' },
+      { name: 'next', label: 'Open the next cycle the day after?', type: 'select', options: [['yes', 'Yes'], ['no', 'No']], value: 'yes', required: true },
+      { name: 'next_code', label: 'Next cycle ID', value: nextCode(x.code) },
+    ], onSubmit: async (v) => {
+      if (v.end_date < x.start_date) throw new Error('The last day is before the start of the cycle.');
+      if (v.next === 'yes') {
+        if (!v.next_code) throw new Error('Give an ID for the next cycle.');
+        if (S.db.cycles.some((cy) => cy.tank_id === x.tank_id && cy.code === v.next_code)) throw new Error(`Cycle ${v.next_code} already exists for this tank.`);
+      }
+      const clash = S.db.cycles.find((cy) => cy.tank_id === x.tank_id && cy.id !== x.id && Calc.overlap(cy, { start_date: x.start_date, end_date: v.end_date }));
+      if (clash) throw new Error(`This would overlap cycle ${clash.code} (starts ${fdate(clash.start_date)}).`);
+      await Store.update('cycles', id, { end_date: v.end_date, physical_check: v.physical_check, status: 'Closed' });
+      if (v.next === 'yes') {
+        const m = /^(\d{1,2})_(\d{2})$/.exec(v.next_code);
+        const undo = { end_date: x.end_date, physical_check: x.physical_check, status: x.status };
+        await Store.insert('cycles', { tank_id: x.tank_id, code: v.next_code, month: m ? MONTHS[+m[1] - 1] || null : null, year: m ? 2000 + +m[2] : null, start_date: addDays(v.end_date, 1), end_date: null, status: 'Open', opening_stock: null, physical_check: null })
+          .catch(async (e) => { await Store.update('cycles', id, undo).catch(() => {}); throw new Error(`The next cycle could not be created, so nothing was changed. ${e.message}`); });
+      }
+    } });
+  };
+
+  // ---- Monthly report extras -------------------------------------------------------
+  X.reportExtra = () => {
+    const cmp = S.c.cycleCompare().sort((a, b) => ((a.start || '') < (b.start || '') ? -1 : 1)).slice(-12);
+    const r = S.c.report(S.f.rcode);
+    const note = r.tot.unpricedL > 0 || r.tot.costPartial ? `<div class="demo-bar">${r.tot.costPartial ? 'Fuel cost is incomplete: a site has no delivery price yet. ' : ''}${r.tot.unpricedL > 0 ? `${fmt(r.tot.unpricedL)} L were delivered without a price in this cycle: they are left out of the average price. Add the prices in Deliveries.` : ''}</div>` : '';
+    if (cmp.length < 2) return note;
+    const delta = (cur, prev, lowerIsBetter) => { if (!prev || !cur) return ''; const p = ((cur - prev) / prev) * 100; if (!isFinite(p) || Math.abs(p) < 0.5) return ''; const good = lowerIsBetter ? p < 0 : p > 0; return ` <span class="delta ${good ? 'up' : 'down'}">${p > 0 ? '+' : ''}${p.toFixed(0)}%</span>`; };
+    return `${note}<div class="card"><h2>Cycle by cycle</h2>${Charts.bars(cmp.map((x) => ({ label: x.code, values: [x.kwh, x.consumed] })), ['kWh produced', 'Diesel consumed (L)'], { title: 'Cycles' })}
+      <div class="tw" style="margin-top:14px"><table><thead><tr><th>Cycle</th><th class="num">kWh</th><th class="num">Diesel used (L)</th><th class="num">kWh/L</th><th class="num">Delivered (L)</th><th class="num">Fuel cost</th><th class="num">Cost per kWh</th></tr></thead>
+      <tbody>${cmp.map((x, i) => { const p = cmp[i - 1]; return `<tr><td><b>${esc(x.code)}</b></td><td class="num">${fmt(x.kwh)}${delta(x.kwh, p && p.kwh)}</td><td class="num">${fmt(x.consumed)}${delta(x.consumed, p && p.consumed, true)}</td><td class="num">${fmt(x.eff, 2)}${delta(x.eff, p && p.eff)}</td><td class="num">${fmt(x.delivered)}</td><td class="num">${usd(x.cost)}</td><td class="num">${x.costPerKwh == null ? '–' : '$' + fmt(x.costPerKwh, 3)}${delta(x.costPerKwh, p && p.costPerKwh, true)}</td></tr>`; }).reverse().join('')}</tbody></table></div>
+      <p class="small muted">Percentages compare with the cycle before.</p></div>`;
+  };
+
+  // ---- Change history (Admin tab) ---------------------------------------------------
+  const TLABEL = { generator_readings: 'Reading', tank_readings: 'Tank level', deliveries: 'Delivery', services: 'Service', cycles: 'Cycle', entities: 'Site / generator', profiles: 'Access', flags: 'Problem report' };
+  X.adminTab = (tab) => {
+    if (tab !== 'audit') return null;
+    const E = S.c.E, skip = new Set(['created_at', 'id']);
+    const name = (d) => (d ? [(E.get(d.generator_id) || E.get(d.tank_id) || {}).name || d.name || d.email || d.code, d.date && fdate(d.date)].filter(Boolean).join(' · ') : '');
+    const show = (v) => (v == null || v === '' ? 'empty' : String(v));
+    const rows = [...S.db.audit_log].sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 300);
+    return `<div class="card"><h2>Change history</h2><p class="small muted">Every correction and deletion is recorded automatically and cannot be edited. New entries are not listed here: each one already shows who entered it.</p>
+      <div class="tw"><table><thead><tr><th>When</th><th>Who</th><th>Action</th><th>What</th><th>Change</th></tr></thead>
+      <tbody>${rows.map((r) => {
+        const o = r.old_data || {}, n = r.new_data;
+        const diff = n ? Object.keys(n).filter((k) => !skip.has(k) && JSON.stringify(o[k]) !== JSON.stringify(n[k])).map((k) => `${esc(k.replace(/_/g, ' '))}: ${esc(show(o[k]))} → <b>${esc(show(n[k]))}</b>`).join('<br>') : Object.keys(o).filter((k) => !skip.has(k) && !/_id$|created_by/.test(k) && o[k] != null).map((k) => `${esc(k.replace(/_/g, ' '))}: ${esc(show(o[k]))}`).join(', ');
+        return `<tr><td>${esc(new Date(r.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</td><td class="small">${esc(r.actor)}</td><td><span class="pill ${r.action === 'delete' ? 'bad' : 'warn'}">${r.action === 'delete' ? 'Deleted' : 'Changed'}</span></td><td>${esc(TLABEL[r.table_name] || r.table_name)}<br><span class="small muted">${esc(name(o))}</span></td><td class="small">${diff}</td></tr>`;
+      }).join('') || '<tr><td colspan="5" class="empty">No correction or deletion yet.</td></tr>'}</tbody></table></div></div>`;
+  };
+
+  // ---- Export any screen's tables to CSV (opens in Excel) ---------------------------
+  A.csv = () => {
+    const route = location.hash.slice(1) || 'dashboard';
+    if (route === 'readings') { S.f.limit = 1e9; render(); }
+    const q = (v) => (/[",\n;]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v);
+    const lines = [];
+    document.querySelectorAll('main table').forEach((tb, n, all) => {
+      if (all.length > 1) { const h = tb.closest('.card') && tb.closest('.card').querySelector('h2'); lines.push('', q(h ? h.textContent : 'Table ' + (n + 1))); }
+      tb.querySelectorAll('tr').forEach((tr) => {
+        const cells = [...tr.children].filter((td) => !td.classList.contains('act') && !(td.tagName === 'TH' && !td.textContent.trim() && td === tr.lastElementChild));
+        lines.push(cells.map((td) => { let v = td.textContent.replace(/\s+/g, ' ').trim(); if (td.classList.contains('num')) v = v.replace(/[$,≈]/g, '').replace(/ [+-]\d+%$/, '').replace(/^–$/, ''); else if (/^[=+\-@\t]/.test(v)) v = "'" + v; /* never let a cell run as a formula in Excel */ return q(v); }).join(','));
+      });
+    });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv' }));
+    a.download = `generators-${route}-${today()}.csv`; a.click(); URL.revokeObjectURL(a.href);
+    toast('CSV downloaded');
+  };
+  X.afterRender = () => {
+    const head = $('main .head');
+    if (!head || !$('main table') || $('[data-act="csv"]', head)) return;
+    if (!$('.sp', head)) head.insertAdjacentHTML('beforeend', '<span class="sp"></span>');
+    $('.sp', head).insertAdjacentHTML('afterend', '<button class="noprint" data-act="csv">Export CSV</button>');
+  };
+  const csvButton = X.afterRender;
+  X.afterRender = () => { csvButton(); const sel = $('.strip .sel'); if (sel) sel.scrollIntoView({ inline: 'center', block: 'nearest' }); };
+})();

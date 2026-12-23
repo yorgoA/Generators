@@ -1,0 +1,7 @@
+# Business data never goes into git
+*.xlsx
+*.xls
+*.csv
+generators-backup-*.json
+data/
+.DS_Store

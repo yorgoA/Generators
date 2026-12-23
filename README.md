@@ -1,0 +1,104 @@
+# Generators
+
+Website replacing the "V2 - Generators Diesel/Kwh" Google Sheet: daily meter readings, diesel deliveries, service log, generator health, stock reconciliation and monthly report.
+
+## What it does
+
+- **Daily entry**: one screen per site and day. Shows the previous meter value, the difference as you type, warns when a meter goes down, and a 14-day strip shows which days are complete, incomplete or missing.
+- **Dashboard**: energy, diesel, efficiency and cost of the current cycle, tank gauge with "days of diesel left", maintenance due, charts of the last 30 days.
+- **Readings, Deliveries, Services**: the history, with filters. Every screen has an **Export CSV** button (opens in Excel).
+- **Health**: oil / Marwaha / Sebabet countdown per generator, with an estimated number of days left.
+- **Checks** (manager): everything that looks wrong, found automatically: missing days, meter going down, tank level rising without a delivery, more hours than the time elapsed, more kWh than the capacity allows, delivery without price, service overdue, cycle closed without physical check.
+- **Report a problem**: an employee cannot change a saved value, but can send a note to the manager, who sees it in Checks.
+- **Stock**: reconciliation per cycle, and a **Close cycle** button (physical check + end date + opens the next cycle).
+- **Monthly report**: per site and per generator, cycle-by-cycle comparison with a chart, printable.
+- **Admin**: sites, generators, tank size and order level, cycles, users, Excel import, backup and restore, and a **change history** of every correction and deletion.
+- **On a phone**: open the site, then "Add to Home Screen": it behaves like an app.
+
+## Access levels
+
+| | Employee | Manager |
+|---|---|---|
+| Dashboard, Readings, Deliveries, Services, Health (incl. prices) | see | see |
+| Add daily readings, deliveries, services | yes | yes |
+| Report a problem | yes | yes |
+| Correct or delete an entry | no | yes |
+| Checks, Stock, Monthly report | no | yes |
+| Admin: sites, generators, cycles, users, import, backup, change history | no | yes |
+
+What the database itself enforces (`supabase/schema.sql`), even for someone who bypasses the site: an employee cannot change or delete anything, cannot add sites, cycles or users, cannot give themselves manager access, cannot import, cannot see the user list or the change history, and cannot sign an entry with someone else's name. A manager's corrections and deletions are always recorded in the change history.
+
+What is only hidden on screen: Checks, Stock and Monthly report. They are built from readings and deliveries, which employees can see anyway, so a technical employee could rebuild those figures.
+
+## Try it now (demo mode)
+
+While `js/config.js` is empty the site runs in demo mode: sample data, stored in your browser only. Double-click `index.html`. Use the menu at the bottom left to switch between "manager" and "employee". You can already test your real data: Admin → Import / backup.
+
+## Go live (one time, about 30 minutes)
+
+### 1. Create the database
+1. Go to https://supabase.com, create an account, click **New project**. Pick any name, let it generate a database password (save it), choose the region closest to you.
+2. Wait until the project is ready (1–2 minutes).
+
+### 2. Create the tables and the rights
+1. Open `supabase/schema.sql` in a text editor. At the very bottom, replace `YOUR_EMAIL_HERE` with your Google email, in lowercase. You become the first manager.
+2. In Supabase: left menu **SQL Editor** → **New query** → paste the whole file → **Run**. It must answer "Success".
+
+### 3. Connect the site to the database
+1. In Supabase: **Project Settings** → **API** (or the **Connect** button at the top). Copy the **Project URL** and the **anon / publishable key**.
+2. Open `js/config.js` and paste them between the quotes:
+   ```js
+   SUPABASE_URL: "https://xxxx.supabase.co",
+   SUPABASE_ANON_KEY: "eyJ...",
+   ```
+   This key is meant to be public. Never paste the `service_role` / secret key here.
+
+### 4. Put the site online
+Simplest: go to https://app.netlify.com/drop and drag the whole `Generators` folder onto the page. You get an address like `https://something.netlify.app`. (GitHub Pages works too.) To update the site later, drag the folder again.
+
+### 5. Allow sign-in from that address
+In Supabase: **Authentication** → **URL Configuration**. Put your site address in **Site URL** and add it to **Redirect URLs**.
+
+At this point the "sign-in link by email" already works. Sign in with the email you put in step 2.
+
+### 6. Turn on "Sign in with Google"
+1. In Supabase: **Authentication** → **Sign In / Providers** → **Google**. Keep this page open: it shows a **Callback URL**.
+2. Go to https://console.cloud.google.com → create a project → **APIs & Services** → **OAuth consent screen** (External, fill in the app name and your email) → **Credentials** → **Create credentials** → **OAuth client ID** → type **Web application**. Under **Authorized redirect URIs**, paste the Callback URL from Supabase. Create.
+3. Copy the **Client ID** and **Client secret** into the Supabase Google page, enable it, save.
+
+### 7. Bring your history and your team
+1. In Google Sheets: **File → Download → Microsoft Excel (.xlsx)**.
+2. On the site: **Admin → Import / backup** → choose the file → check the counts → **Replace all data with this file**.
+3. **Admin → Users & access** → **Add person**: the Google email of each employee, access "Employee".
+
+## What changed compared with the sheet
+
+- **Tank level is entered once per site per day**, not repeated on every generator row.
+- **Diesel consumed** = previous level + deliveries since then − today's level. The sheet used the absolute difference between two levels, which counted a delivery as consumption.
+- **Stock "Total consumed"** counts each tank once. The sheet summed the tank's consumption once per generator row (×2 at Mrah Ghanem, ×3 at Printania).
+- **Maintenance countdowns** use the meter: hours used = current hours meter − meter at the service. Only when the meter was reset since the service does the site add up the daily hours instead.
+- **A day without a tank level is not lost**: its kWh and hours are counted with the next tank level entered, and the diesel is shared over those days.
+- **A truck that arrives after the day's reading** is recognised (the level did not rise that day, it rose the next) and counted in the next day.
+- **Deliveries without a price** are left out of the average price instead of counting as free.
+- **Two cycles of the same tank can never cover the same day**: the site and the database refuse it.
+- **Import is all-or-nothing**: the file is checked first (dates, duplicates, overlapping cycles, negative values); if anything is wrong nothing is changed, and a backup of the current data is downloaded before replacing it.
+- Unchanged: idle generators count 15 L/h and the rest is split by kWh; efficiency thresholds (≥3.4 optimal, ≥3 low load, below: check system, >4.5 meter error); alerts under 30 h; cycle found from the date.
+
+## Tests
+
+```bash
+node tests/calc.test.js
+```
+Checks the calculations against rows of the original sheet (27-28 Feb 2026) and the corrected cases.
+
+```bash
+bash tests/run-rights-test.sh
+```
+Creates a throwaway local Postgres, loads `supabase/schema.sql` and checks what a stranger, an employee and a manager can and cannot do. Needs Postgres installed.
+
+## Files
+
+- `index.html`, `css/`, `js/` – the site (no build step).
+- `js/config.js` – database connection.
+- `supabase/schema.sql` – tables, access rights, change history.
+- `tests/` – automated checks.

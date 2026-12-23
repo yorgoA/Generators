@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "generators",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "-e",
+        "const h=require('http'),f=require('fs'),p=require('path');const T={'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.webmanifest':'application/manifest+json','.json':'application/json'};h.createServer((q,s)=>{let u=decodeURIComponent(q.url.split('?')[0]);if(u.endsWith('/'))u+='index.html';const file=p.join(process.env.SITE_ROOT,u);if(!file.startsWith(process.env.SITE_ROOT)){s.writeHead(403);return s.end()}f.readFile(file,(e,d)=>{if(e){s.writeHead(404);return s.end('Not found')}s.writeHead(200,{'Content-Type':T[p.extname(file)]||'application/octet-stream','Cache-Control':'no-store'});s.end(d)})}).listen(4310,'127.0.0.1')"
+      ],
+      "env": {
+        "SITE_ROOT": "/Users/aoun-y/Documents/Github/Yorgo's projects/Generators"
+      },
+      "port": 4310
+    }
+  ]
+}

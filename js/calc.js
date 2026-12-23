@@ -1,0 +1,300 @@
+// All the numbers the Google Sheet used to compute with formulas.
+// Pure functions: raw tables in, computed rows out.
+window.Calc = (function () {
+  const IDLE_RATE = 15; // litres per hour for a generator running with no load
+  const SERVICE_TYPES = [
+    { type: 'Oil Change', key: 'oil', label: 'Oil', field: 'oil_interval_h' },
+    { type: 'Marwaha Change', key: 'marwaha', label: 'Marwaha', field: 'marwaha_interval_h' },
+    { type: 'Sebabet Replacement', key: 'sebabet', label: 'Sebabet', field: 'sebabet_interval_h' },
+  ];
+
+  const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.created_at || '') < (b.created_at || '') ? -1 : 1);
+  const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const dayDiff = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5);
+  const sum = (arr, f) => arr.reduce((s, x) => s + (Number(typeof f === 'function' ? f(x) : x[f]) || 0), 0);
+  const overlap = (a, b) => a.start_date <= (b.end_date || '9999') && b.start_date <= (a.end_date || '9999');
+
+  function effStatus(e) {
+    if (e == null || e === 0) return null;
+    if (e > 4.5) return { k: 'bad', t: 'Meter error' };
+    if (e >= 3.4) return { k: 'ok', t: 'Optimal' };
+    if (e >= 3) return { k: 'warn', t: 'Low load / efficiency' };
+    if (e > 0) return { k: 'bad', t: 'Check system' };
+    return { k: 'bad', t: 'Error' };
+  }
+
+  function build(db) {
+    const E = new Map(db.entities.map((e) => [e.id, e]));
+    const tanks = db.entities.filter((e) => e.category === 'tank').sort((a, b) => a.name.localeCompare(b.name));
+    const gens = db.entities.filter((e) => e.category === 'generator').sort((a, b) => a.name.localeCompare(b.name));
+    const cycles = [...db.cycles].sort((a, b) => (a.start_date < b.start_date ? -1 : 1));
+    const cycleFor = (tankId, date) =>
+      cycles.find((c) => c.tank_id === tankId && c.start_date <= date && (!c.end_date || c.end_date >= date)) || null;
+
+    // ---- Tank, reading by reading -------------------------------------------
+    // consumed = previous level + deliveries in between - this level.
+    // A delivery dated on a reading day normally counts before that reading. If the
+    // level did not rise that day and the NEXT interval only makes sense with it,
+    // the truck came after the reading: the delivery is moved to the next interval.
+    const tankDays = [];
+    const daysOfTank = new Map(); // tank id -> days, oldest first
+    for (const t of tanks) {
+      const rs = db.tank_readings.filter((r) => r.tank_id === t.id && r.diesel_level != null).sort(byDate);
+      const before = new Array(rs.length).fill(0), same = new Array(rs.length).fill(0);
+      let pending = 0; // delivered after the last reading
+      for (const d of db.deliveries) {
+        if (d.tank_id !== t.id) continue;
+        const i = rs.findIndex((r) => r.date >= d.date);
+        if (i === -1) pending += Number(d.liters) || 0;
+        else if (rs[i].date === d.date) same[i] += Number(d.liters) || 0;
+        else before[i] += Number(d.liters) || 0;
+      }
+      const days = [];
+      let carry = 0;
+      for (let i = 0; i < rs.length; i++) {
+        const r = rs[i], prev = rs[i - 1];
+        let delivered = before[i] + same[i] + carry, shifted = false;
+        carry = 0;
+        if (prev && same[i] > 0 && i + 1 < rs.length) {
+          const without = Number(prev.diesel_level) + delivered - same[i] - Number(r.diesel_level);
+          const nextWithout = Number(r.diesel_level) + before[i + 1] + same[i + 1] - Number(rs[i + 1].diesel_level);
+          if (without >= 0 && nextWithout < 0) { delivered -= same[i]; carry = same[i]; shifted = true; }
+        }
+        const day = { id: r.id, date: r.date, tank: t, cycle: cycleFor(t.id, r.date), level: Number(r.diesel_level),
+          delivered: prev ? delivered : 0, shifted,
+          consumed: prev ? Number(prev.diesel_level) + delivered - Number(r.diesel_level) : null,
+          days: prev ? dayDiff(prev.date, r.date) : null, kwh: 0, hours: 0, raw: r };
+        days.push(day); tankDays.push(day);
+      }
+      if (days.length) days[days.length - 1].pending = pending + carry;
+      daysOfTank.set(t.id, days);
+    }
+
+    // ---- Generator rows: working hours / kWh = this meter - previous meter ------
+    const rows = [];
+    const rowsOfGen = new Map(); // generator id -> rows, oldest first
+    for (const g of gens) {
+      const rs = db.generator_readings.filter((r) => r.generator_id === g.id).sort(byDate);
+      let ph = null, pk = null, pd = null;
+      const mine = [];
+      for (const r of rs) {
+        const h = r.hours_reading == null ? null : Number(r.hours_reading);
+        const k = r.kwh_reading == null ? null : Number(r.kwh_reading);
+        let workH = 0, workK = 0, resetH = false, resetK = false;
+        if (h != null && ph != null) { workH = h - ph; if (workH < 0) { workH = 0; resetH = true; } }
+        if (k != null && pk != null) { workK = k - pk; if (workK < 0) { workK = 0; resetK = true; } }
+        const gapDays = pd ? dayDiff(pd, r.date) : null;
+        if (h != null) { ph = h; pd = r.date; }
+        if (k != null) pk = k;
+        const tankId = r.tank_id || g.linked_tank_id; // the tank it was feeding from on that day
+        const row = {
+          id: r.id, date: r.date, gen: g, tank: E.get(tankId) || null, cycle: tankId ? cycleFor(tankId, r.date) : null,
+          hours: h, kwh: k, workH, workK, resetH, resetK, gapDays, kUnknown: k == null, hUnknown: h == null,
+          notes: r.notes, by: r.created_by, fuel: null, eff: null, status: null, tankDay: null, spread: false, raw: r,
+        };
+        rows.push(row); mine.push(row);
+      }
+      rowsOfGen.set(g.id, mine);
+    }
+
+    // ---- Share each tank interval's consumption between its generators ---------
+    // An interval runs from one tank level to the next, so a day without a tank level
+    // is not lost: its kWh and hours are counted with the next level entered.
+    // Idle generators (no kWh) get 15 L/h; the rest is split by kWh produced.
+    for (const t of tanks) {
+      const days = daysOfTank.get(t.id) || [];
+      const mine = rows.filter((r) => r.tank && r.tank.id === t.id).sort(byDate);
+      let p = 0;
+      days.forEach((day, i) => {
+        const grp = [];
+        while (p < mine.length && mine[p].date <= day.date) grp.push(mine[p++]);
+        for (const r of grp) { r.tankDay = day; r.spread = r.date !== day.date; }
+        day.kwh = sum(grp, 'workK'); day.hours = sum(grp, 'workH');
+        if (i === 0 || day.consumed == null || day.consumed <= 0) return;
+        const idle = grp.filter((r) => !r.kUnknown && r.workK <= 0);
+        const working = grp.filter((r) => r.workK > 0);
+        const remaining = Math.max(0, day.consumed - sum(idle, (r) => r.workH * IDLE_RATE));
+        const workKwh = sum(working, 'workK');
+        for (const r of idle) r.fuel = r.workH > 0 ? r.workH * IDLE_RATE : 0;
+        for (const r of working) {
+          r.fuel = (r.workK / workKwh) * remaining;
+          r.eff = r.fuel > 0 ? r.workK / r.fuel : null;
+          r.status = effStatus(r.eff);
+        }
+      });
+    }
+    rows.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.gen.name.localeCompare(b.gen.name)));
+    tankDays.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.tank.name.localeCompare(b.tank.name)));
+
+    // ---- Stock & reconciliation, one line per cycle and tank --------------------
+    function stock() {
+      const out = [];
+      for (const t of tanks) {
+        let prevCycle = null;
+        const asc = db.tank_readings.filter((r) => r.tank_id === t.id).sort(byDate);
+        for (const c of cycles.filter((x) => x.tank_id === t.id)) {
+          const inC = (d) => d >= c.start_date && (!c.end_date || d <= c.end_date);
+          let opening, after = null; // `after`: deliveries up to this date are already inside the opening level
+          if (c.opening_stock != null) opening = Number(c.opening_stock);
+          else if (prevCycle && prevCycle.physical_check != null) opening = Number(prevCycle.physical_check);
+          else {
+            const before = asc.filter((r) => r.date < c.start_date).pop();
+            const first = before || asc.find((r) => inC(r.date));
+            opening = first ? Number(first.diesel_level) : 0;
+            if (!before && first) after = first.date;
+          }
+          const delivered = sum(db.deliveries.filter((d) => d.tank_id === t.id && inC(d.date) && (after == null || d.date > after)), 'liters');
+          const consumed = sum(tankDays.filter((d) => d.tank.id === t.id && inC(d.date) && d.consumed != null), 'consumed');
+          const calculated = opening + delivered - consumed;
+          const physical = c.physical_check == null ? null : Number(c.physical_check);
+          out.push({ cycle: c, tank: t, opening, delivered, consumed, calculated, physical, variance: physical == null ? null : physical - calculated });
+          prevCycle = c;
+        }
+      }
+      return out.sort((a, b) => (a.cycle.start_date < b.cycle.start_date ? 1 : a.cycle.start_date > b.cycle.start_date ? -1 : a.tank.name.localeCompare(b.tank.name)));
+    }
+
+    // ---- Maintenance countdowns per generator ------------------------------------
+    // Hours used since a service = current meter - meter at the service. Only when the
+    // meter was reset since (or the service has no meter value) do we fall back to
+    // adding up the daily working hours after the service date.
+    function health() {
+      return gens.filter((g) => g.active !== false).map((g) => {
+        const mine = rowsOfGen.get(g.id) || [];
+        const withH = mine.filter((r) => r.hours != null);
+        const cur = withH[withH.length - 1] || null;
+        const since = cur ? addDays(cur.date, -14) : null;
+        const pace = cur ? sum(mine.filter((r) => r.date > since), 'workH') / 14 : 0; // hours per day lately
+        const items = SERVICE_TYPES.map((st) => {
+          const interval = Number(g[st.field]) || 0;
+          const svc = db.services.filter((s) => s.generator_id === g.id && s.service_type === st.type)
+            .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : (Number(b.hours_at_service) || 0) - (Number(a.hours_at_service) || 0)))[0];
+          if (!svc) return { ...st, interval, last: null, remaining: null, status: { k: 'missing', t: 'Missing data' } };
+          const at = svc.hours_at_service == null ? null : Number(svc.hours_at_service);
+          const resetSince = mine.some((r) => r.date > svc.date && r.resetH) || (cur && at != null && cur.hours < at);
+          let used, method;
+          if (at != null && cur && !resetSince) { used = cur.hours - at; method = 'meter'; }
+          else { used = sum(mine.filter((r) => r.date > svc.date), 'workH') + (Number(svc.hours_before_reset) || 0); method = 'sum'; }
+          const remaining = interval - used;
+          const status = remaining < 0 ? { k: 'bad', t: 'Expired' } : remaining < 30 ? { k: 'warn', t: 'Due soon' } : { k: 'ok', t: 'OK' };
+          return { ...st, interval, last: svc, used, method, remaining, status, dueDays: remaining > 0 && pace > 0 ? remaining / pace : null };
+        });
+        const overall = items.some((i) => i.status.k === 'missing') ? { k: 'missing', t: 'Data required' }
+          : items.every((i) => i.status.k === 'ok') ? { k: 'ok', t: 'Good condition' } : { k: 'bad', t: 'Action required' };
+        return { gen: g, items, overall, pace };
+      });
+    }
+
+    // ---- Monthly report for one cycle code (e.g. 3_26), all sites -----------------
+    function report(code) {
+      const cs = cycles.filter((c) => c.code === code);
+      const sites = cs.map((c) => {
+        const t = E.get(c.tank_id);
+        const inC = (d) => d >= c.start_date && (!c.end_date || d <= c.end_date);
+        const dels = db.deliveries.filter((d) => d.tank_id === c.tank_id && inC(d.date));
+        const priced = dels.filter((d) => d.price_per_liter != null);
+        const delivered = sum(dels, 'liters'), pricedL = sum(priced, 'liters');
+        const deliveredUsd = sum(priced, (d) => d.liters * d.price_per_liter);
+        let price = pricedL > 0 ? deliveredUsd / pricedL : null; // unpriced deliveries do not pull the average down
+        if (price == null) {
+          const last = db.deliveries.filter((d) => d.tank_id === c.tank_id && d.price_per_liter != null && d.date <= (c.end_date || '9999')).sort(byDate).pop();
+          price = last ? Number(last.price_per_liter) : null;
+        }
+        const days = tankDays.filter((d) => d.tank.id === c.tank_id && inC(d.date));
+        const measured = days.filter((d) => d.consumed != null);
+        const consumed = sum(measured, 'consumed'), kwh = sum(days, 'kwh');
+        return { cycle: c, tank: t, delivered, deliveredUsd, unpricedL: delivered - pricedL, price, consumed, kwh, kwhMeasured: sum(measured, 'kwh'), hours: sum(days, 'hours'),
+          cost: price == null ? null : consumed * price, eff: consumed > 0 ? sum(measured, 'kwh') / consumed : null };
+      });
+      const priceOf = new Map(sites.map((s) => [s.tank.id, s.price]));
+      const perGen = gens.map((g) => {
+        const rs = rows.filter((r) => r.gen.id === g.id && r.cycle && r.cycle.code === code);
+        const kwh = sum(rs, 'workK'), fuel = sum(rs, 'fuel'), kwhFuelled = sum(rs.filter((r) => r.fuel != null), 'workK');
+        const price = rs.length && rs[0].tank ? priceOf.get(rs[0].tank.id) : null;
+        return { gen: g, days: rs.length, hours: sum(rs, 'workH'), kwh, fuel, eff: fuel > 0 ? kwhFuelled / fuel : null, cost: price == null ? null : fuel * price };
+      }).filter((x) => x.days > 0);
+      const tot = { kwh: sum(sites, 'kwh'), consumed: sum(sites, 'consumed'), delivered: sum(sites, 'delivered'), deliveredUsd: sum(sites, 'deliveredUsd'), unpricedL: sum(sites, 'unpricedL'),
+        cost: sites.some((s) => s.cost != null) ? sum(sites, 'cost') : null, costPartial: sites.some((s) => s.cost == null && s.consumed > 0) };
+      tot.eff = tot.consumed > 0 ? sum(sites, 'kwhMeasured') / tot.consumed : null;
+      return { code, sites, perGen, tot };
+    }
+
+    const codes = [...new Set(cycles.map((c) => c.code))].sort((a, b) => {
+      const [am, ay] = a.split('_').map(Number), [bm, by] = b.split('_').map(Number);
+      return by - ay || bm - am;
+    });
+
+    // ---- Tank outlook: how many days of diesel are left at the recent pace ---------
+    function tankStatus(today) {
+      return tanks.filter((t) => t.active !== false).map((t) => {
+        const days = daysOfTank.get(t.id) || []; // oldest first
+        const last = days[days.length - 1];
+        if (!last) return { tank: t, level: null, status: { k: 'missing', t: 'No reading yet' } };
+        const from = addDays(last.date, -14);
+        const recent = days.filter((d) => d.date > from && d.consumed != null);
+        const span = sum(recent, 'days'), used = sum(recent, 'consumed');
+        const perDay = span > 0 && used > 0 ? used / span : null; // litres per calendar day, whatever the reading rhythm
+        const elapsed = today ? Math.max(0, dayDiff(last.date, today)) : 0;
+        const measured = last.level, pending = last.pending || 0;
+        const level = Math.max(0, measured + pending - (perDay || 0) * elapsed); // estimated now
+        const daysLeft = perDay ? level / perDay : null;
+        const stale = elapsed > 2;
+        const reorder = t.reorder_level_l == null ? null : Number(t.reorder_level_l);
+        const status = reorder != null && level <= reorder ? { k: 'bad', t: 'Order diesel now' }
+          : daysLeft != null && daysLeft < 3 ? { k: 'bad', t: 'Almost empty' }
+          : daysLeft != null && daysLeft < 7 ? { k: 'warn', t: 'Order soon' }
+          : stale ? { k: 'warn', t: 'Level not up to date' } : { k: 'ok', t: 'OK' };
+        return { tank: t, level, measured, pending, estimated: elapsed > 0 || pending > 0, stale, elapsed, lastDate: last.date, perDay, daysLeft,
+          emptyOn: daysLeft != null ? addDays(today || last.date, Math.floor(daysLeft)) : null,
+          capacity: t.capacity_l ? Number(t.capacity_l) : null, reorder, pct: t.capacity_l ? Math.max(0, Math.min(100, (level / t.capacity_l) * 100)) : null, status };
+      });
+    }
+
+    // ---- Data checks: everything that looks wrong or is missing --------------------
+    function checks(today) {
+      const out = [];
+      const add = (sev, type, date, who, msg, tankId) => out.push({ sev, type, date, who, msg, tankId });
+      for (const r of rows) {
+        const tk = r.tank && r.tank.id;
+        if (!r.cycle) add('bad', 'No cycle', r.date, r.gen.name, 'No cycle covers this date. Create or extend the cycle in Admin.', tk);
+        if (r.resetH || r.resetK) add('warn', 'Meter went down', r.date, r.gen.name, `${r.resetH ? 'Hours' : 'kWh'} meter is lower than the previous reading. Typing mistake, or meter reset/replaced?`, tk);
+        if (r.gapDays && r.workH > 24 * r.gapDays + 0.5) add('bad', 'Too many hours', r.date, r.gen.name, `${r.workH.toFixed(1)} working hours in ${r.gapDays} day(s): more than the time elapsed.`, tk);
+        if (r.gen.capacity_kw && r.workH > 0.5 && r.workK > r.gen.capacity_kw * r.workH * 1.1) add('bad', 'Too many kWh', r.date, r.gen.name, `${Math.round(r.workK)} kWh in ${r.workH.toFixed(1)} h is above the generator capacity (${r.gen.capacity_kw}).`, tk);
+        if (r.workK > 0 && r.workH === 0 && r.gapDays && !r.hUnknown) add('warn', 'kWh without hours', r.date, r.gen.name, 'kWh were produced but the hours meter did not move.', tk);
+        if (r.kUnknown || r.hUnknown) add('warn', 'Meter missing', r.date, r.gen.name, `${r.kUnknown ? 'kWh' : 'Hours'} meter was not entered${r.kUnknown ? ': this generator gets no diesel share that day' : ''}.`, tk);
+        if (r.tank && !r.tankDay) add('warn', 'No tank level', r.date, r.gen.name, 'Generator meters entered, but no tank level on or after that day: diesel cannot be worked out yet.', tk);
+        else if (r.spread) add('warn', 'No tank level', r.date, r.gen.name, `No tank level that day: its diesel is worked out with the level of ${r.tankDay.date}.`, tk);
+        if (r.status && r.status.k === 'bad') add('warn', 'Efficiency', r.date, r.gen.name, `${r.eff.toFixed(2)} kWh per litre: ${r.status.t.toLowerCase()}.`, tk);
+      }
+      for (const d of tankDays) {
+        if (d.consumed != null && d.consumed < 0) add('bad', 'Tank level rose', d.date, d.tank.name, `Level went up by ${Math.round(-d.consumed)} L more than the deliveries recorded. Missing delivery, or wrong level?`, d.tank.id);
+        if (d.tank.capacity_l && d.level > d.tank.capacity_l) add('bad', 'Level above tank size', d.date, d.tank.name, `${d.level} L entered, but the tank holds ${d.tank.capacity_l} L.`, d.tank.id);
+      }
+      for (const d of db.deliveries) if (!cycleFor(d.tank_id, d.date)) add('bad', 'No cycle', d.date, (E.get(d.tank_id) || {}).name, 'Delivery outside any cycle.', d.tank_id);
+      for (const d of db.deliveries) if (d.price_per_liter == null) add('warn', 'No price', d.date, (E.get(d.tank_id) || {}).name, `Delivery of ${d.liters} L has no price: it is left out of the average price.`, d.tank_id);
+      for (let i = 0; i < cycles.length; i++) for (let j = i + 1; j < cycles.length; j++) {
+        const a = cycles[i], b = cycles[j];
+        if (a.tank_id === b.tank_id && overlap(a, b)) add('bad', 'Cycles overlap', b.start_date, (E.get(a.tank_id) || {}).name, `Cycles ${a.code} and ${b.code} cover the same days: the days in common are counted in ${a.code} only. Fix the dates in Admin.`, a.tank_id);
+      }
+      // days with nothing entered, over the last 30 days
+      for (const t of tanks.filter((x) => x.active !== false)) {
+        const have = new Set(rows.filter((r) => r.tank && r.tank.id === t.id).map((r) => r.date));
+        const first = [...have].sort()[0];
+        if (!first) continue;
+        for (let d = addDays(today, -30); d < today; d = addDays(d, 1)) if (d > first && !have.has(d)) add('warn', 'Missing day', d, t.name, 'No reading entered for this day.', t.id);
+      }
+      for (const h of health()) for (const i of h.items) if (i.status.k === 'bad') add('bad', 'Service overdue', today, h.gen.name, `${i.label}: ${Math.round(-i.remaining)} h overdue.`, h.gen.linked_tank_id);
+      for (const c of cycles) if (c.status === 'Closed' && c.physical_check == null && c.end_date && c.end_date > addDays(today, -120)) add('warn', 'No physical check', c.end_date, (E.get(c.tank_id) || {}).name, `Cycle ${c.code} is closed without a physical stock check.`, c.tank_id);
+      return out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+    }
+
+    // ---- One line per cycle, to compare months ---------------------------------------
+    function cycleCompare() {
+      return codes.map((code) => { const r = report(code); return { code, ...r.tot, costPerKwh: r.tot.kwh > 0 && r.tot.cost != null ? r.tot.cost / r.tot.kwh : null, start: r.sites.map((s) => s.cycle.start_date).sort()[0] }; });
+    }
+
+    return { E, tanks, gens, cycles, codes, cycleFor, rows, tankDays, stock, health, report, tankStatus, checks, cycleCompare };
+  }
+
+  return { build, effStatus, addDays, dayDiff, overlap, SERVICE_TYPES, IDLE_RATE };
+})();

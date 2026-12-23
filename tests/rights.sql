@@ -1,0 +1,53 @@
+\set ON_ERROR_STOP off
+insert into profiles values ('emp@x.com','Emp','employee');
+insert into entities (id,name,category) values ('00000000-0000-0000-0000-000000000001','Tank A','tank');
+insert into entities (id,name,category,linked_tank_id) values ('00000000-0000-0000-0000-000000000002','Gen A','generator','00000000-0000-0000-0000-000000000001');
+set role authenticated;
+\echo '--- STRANGER (expect 0 rows, insert denied)'
+set request.jwt.claims = '{"email":"nobody@x.com"}';
+select count(*) as visible_entities from entities;
+insert into deliveries (date,tank_id,liters) values (current_date,'00000000-0000-0000-0000-000000000001',100);
+\echo '--- EMPLOYEE'
+set request.jwt.claims = '{"email":"Emp@X.com"}';
+select count(*) as visible_entities from entities;
+insert into generator_readings (date,generator_id,hours_reading,kwh_reading,created_by) values (current_date,'00000000-0000-0000-0000-000000000002',10,100,'boss@x.com') returning created_by as stamped_as;
+insert into deliveries (date,tank_id,liters,price_per_liter) values (current_date,'00000000-0000-0000-0000-000000000001',100,1.1) returning liters;
+insert into flags (message) values ('meter looks wrong') returning status;
+\echo 'employee update / delete (expect UPDATE 0, DELETE 0):'
+update generator_readings set hours_reading = 99;
+delete from deliveries;
+\echo 'employee forbidden inserts (expect 3 errors):'
+insert into entities (name,category) values ('Hack','tank');
+insert into profiles values ('emp2@x.com','x','manager');
+update profiles set role='manager' where email='emp@x.com';
+select role as emp_role_still from profiles where email='emp@x.com';
+select count(*) as audit_visible_to_employee from audit_log;
+\echo 'constraints (expect 3 errors): negative litres, future date, duplicate day'
+insert into deliveries (date,tank_id,liters) values (current_date,'00000000-0000-0000-0000-000000000001',-5);
+insert into tank_readings (date,tank_id,diesel_level) values (current_date+5,'00000000-0000-0000-0000-000000000001',50);
+insert into generator_readings (date,generator_id,hours_reading) values (current_date,'00000000-0000-0000-0000-000000000002',11);
+\echo 'employee sees only own profile line (expect 1):'
+select count(*) as profiles_visible_to_employee from profiles;
+\echo 'employee import attempt (expect error, data intact):'
+select replace_all_data('{"entities":[]}'::jsonb);
+select count(*) as entities_after_employee_import from entities;
+\echo '--- MANAGER'
+set request.jwt.claims = '{"email":"boss@x.com"}';
+update generator_readings set hours_reading = 12 returning hours_reading;
+delete from deliveries returning liters;
+insert into profiles values ('new@x.com','New','employee') returning email;
+update flags set status='resolved', resolved_by='boss@x.com' returning status;
+select actor, action, table_name, old_data->>'hours_reading' as old_h, new_data->>'hours_reading' as new_h from audit_log order by id;
+
+\echo 'overlapping cycles (expect 1 error):'
+insert into cycles (tank_id, code, start_date) values ('00000000-0000-0000-0000-000000000001','1_26','2026-01-01');
+insert into cycles (tank_id, code, start_date, end_date) values ('00000000-0000-0000-0000-000000000001','2_26','2026-02-01','2026-02-28');
+\echo 'reading remembers its tank:'
+select tank_id as reading_tank from generator_readings limit 1;
+\echo 'import with one bad row (expect error, nothing changed):'
+select replace_all_data('{"entities":[{"id":"00000000-0000-0000-0000-0000000000a1","name":"T","category":"tank"}],"deliveries":[{"id":"00000000-0000-0000-0000-0000000000d1","date":"2026-01-05","tank_id":"00000000-0000-0000-0000-0000000000a1","liters":-5}]}'::jsonb);
+select count(*) as entities_after_failed_import, (select count(*) from generator_readings) as readings_after_failed_import from entities;
+\echo 'good import:'
+select replace_all_data('{"entities":[{"id":"00000000-0000-0000-0000-0000000000a1","name":"T","category":"tank"},{"id":"00000000-0000-0000-0000-0000000000a2","name":"G","category":"generator","linked_tank_id":"00000000-0000-0000-0000-0000000000a1"}],"generator_readings":[{"id":"00000000-0000-0000-0000-0000000000b1","date":"2026-01-05","generator_id":"00000000-0000-0000-0000-0000000000a2","hours_reading":5}]}'::jsonb) as imported;
+select count(*) as entities_after_import, (select tank_id from generator_readings) as imported_reading_tank, (select count(*) from profiles) as profiles_kept from entities;
+select action, table_name from audit_log order by id desc limit 1;
