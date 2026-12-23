@@ -94,13 +94,16 @@
     const st = S.entry, c = S.c, t = today();
     const gens = c.gens.filter((g) => g.linked_tank_id === st.tank && g.active !== false);
     const end = st.date > addDays(t, -7) ? t : addDays(st.date, 7);
+    const first = [...S.db.tank_readings.filter((r) => r.tank_id === st.tank), ...S.db.generator_readings.filter((r) => gens.some((g) => g.id === r.generator_id))]
+      .reduce((m, r) => (!m || r.date < m ? r.date : m), null);
     let cells = '';
     for (let n = -13; n <= 0; n++) {
       const d = addDays(end, n);
       const done = gens.filter((g) => S.db.generator_readings.some((r) => r.date === d && r.generator_id === g.id)).length;
       const lvl = S.db.tank_readings.some((r) => r.date === d && r.tank_id === st.tank);
-      const k = done >= gens.length && lvl && gens.length ? 'ok' : done || lvl ? 'warn' : d === t ? 'todo' : 'bad';
-      cells += `<button class="day ${k}${d === st.date ? ' sel' : ''}" data-act="pick-day" data-id="${d}" title="${fdate(d)}: ${k === 'ok' ? 'complete' : k === 'warn' ? 'incomplete' : 'nothing entered'}"><small>${WD[new Date(d + 'T00:00:00Z').getUTCDay()]}</small>${+d.slice(8)}</button>`;
+      // A day before the site's first reading is not a missed day: the site was not followed yet.
+      const k = done >= gens.length && lvl && gens.length ? 'ok' : done || lvl ? 'warn' : d === t ? 'todo' : !first || d < first ? 'none' : 'bad';
+      cells += `<button class="day ${k}${d === st.date ? ' sel' : ''}" data-act="pick-day" data-id="${d}" title="${fdate(d)}: ${k === 'ok' ? 'complete' : k === 'warn' ? 'incomplete' : k === 'none' ? 'before the first reading' : 'nothing entered'}"><small>${WD[new Date(d + 'T00:00:00Z').getUTCDay()]}</small>${+d.slice(8)}</button>`;
     }
     return `<div class="strip"><button data-act="day-step" data-id="-1" aria-label="Previous day">‹</button>${cells}<button data-act="day-step" data-id="1" aria-label="Next day"${st.date >= t ? ' disabled' : ''}>›</button></div>
       <div class="small muted" style="margin:-8px 0 14px"><span class="dot ok"></span> complete <span class="dot warn"></span> incomplete <span class="dot bad"></span> nothing entered</div>`;

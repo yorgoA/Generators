@@ -86,6 +86,7 @@
     const prevT = before(S.db.tank_readings.filter((r) => r.tank_id === st.tank));
     const dels = S.db.deliveries.filter((d) => d.tank_id === st.tank && d.date === st.date);
     const cyc = c.cycleFor(st.tank, st.date);
+    const full = isMgr() || isMon(); // an employee only enters the day: the cycle and the 14-day follow-up are for whoever supervises
     const locked = (existing) => isMon() || (!!existing && !isMgr());
     const val = (key, saved, existing) => { const d = S.draft[`${st.date}|${st.tank}|${key}`]; return !locked(existing) && d !== undefined ? d : saved == null ? '' : saved; };
     const field = (key, label, saved, existing, prev, prevVal, unit, mode) => `<div><label for="e_${key}">${label}</label>
@@ -95,9 +96,9 @@
     <div class="card"><div class="entry-top">
       <div><label for="e_date">Date</label><input id="e_date" type="date" value="${st.date}" max="${t}" data-entry="date"></div>
       <div><label for="e_site">Site</label><select id="e_site" data-entry="tank">${opts(c.tanks.map((x) => [x.id, x.name]), st.tank)}</select></div>
-      <div><label>Cycle</label><div style="padding-top:8px">${cyc ? `<b>${esc(cyc.code)}</b> <span class="muted">${esc(cyc.status)}</span>` : '<span class="pill bad">No cycle for this date</span>'}</div></div>
+      ${full ? `<div><label>Cycle</label><div style="padding-top:8px">${cyc ? `<b>${esc(cyc.code)}</b> <span class="muted">${esc(cyc.status)}</span>` : '<span class="pill bad">No cycle for this date</span>'}</div></div>` : ''}
     </div></div>
-    ${X.entryStrip ? X.entryStrip() : ''}
+    ${full && X.entryStrip ? X.entryStrip() : ''}
     <div class="card"><h2>Diesel tank</h2>
       ${field('level', 'Tank level today (litres)', tr && tr.diesel_level, tr, prevT, prevT && prevT.diesel_level, 'L', 'tank')}
       <div class="small muted">${dels.length ? `Delivered this day: ${fmt(dels.reduce((s, d) => s + Number(d.liters), 0))} L` : 'No delivery recorded this day.'} <a href="#deliveries">Deliveries</a></div>
