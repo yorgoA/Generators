@@ -451,11 +451,14 @@
   function render() {
     const r = route(), cfg = window.APP_CONFIG || {};
     const nav = NAV.filter((n) => !n.mgr || seeAll());
+    // Back to the portal and its list of apps. Only when this site is opened through the portal.
+    const portalHome = Store.portal() ? Store.portal().url + '/' : null;
     document.body.classList.toggle('look-only', !!isMon());
     $('#app').innerHTML = `<div class="shell"><nav class="side">
       <div class="brand"><i></i><span>${esc(cfg.SITE_NAME || 'Generators')}</span></div>
       ${nav.map((n, i) => `${n.mgr && !nav[i - 1].mgr ? '<div class="sep">Manager</div>' : ''}<a href="#${n.id}" class="${n.id === r ? 'on' : ''}">${n.label}${n.badge ? n.badge() : ''}</a>`).join('')}
       <div class="who"><b title="${esc(S.me.email)}">${esc(S.me.name)}</b><span class="role">${esc(S.me.role)}</span>
+        ${portalHome ? `<a class="apps" href="${esc(portalHome)}">All apps</a>` : ''}
         ${S.me.demo ? `<select data-demo-role aria-label="Demo access level">${opts([['manager', 'View as manager'], ['monitor', 'View as monitor'], ['employee', 'View as employee']], S.me.role)}</select>` : '<button data-act="sign-out">Sign out</button>'}</div>
     </nav><main>${S.me.demo ? '<div class="demo-bar"><b>Demo mode.</b> Data stays in this browser only. Switch between employee and manager in the menu. Connect the database (README) to go live.</div>' : ''}${V[r]()}</main></div>`;
     document.querySelectorAll('[data-prev]').forEach(updateDiff);
