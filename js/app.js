@@ -319,10 +319,10 @@
     const fields = [{ name: 'name', label: 'Name', value: e && e.name, required: true }];
     if (cat === 'generator') fields.push(
       { name: 'linked_tank_id', label: 'Linked tank', type: 'select', options: c.tanks.map((t) => [t.id, t.name]), value: e ? e.linked_tank_id : c.tanks[0] && c.tanks[0].id, required: true },
-      { name: 'capacity_kw', label: 'Capacity (as on its plate)', type: 'number', value: e && e.capacity_kw, hint: 'Used to spot impossible kWh values.' },
+      { name: 'capacity_kw', label: 'Capacity in kVA (as on its plate)', type: 'number', value: e && e.capacity_kw, hint: 'Used to spot impossible kWh values.' },
       { name: 'oil_interval_h', label: 'Oil change every (hours)', type: 'number', value: e ? e.oil_interval_h : 300, required: true },
-      { name: 'marwaha_interval_h', label: 'Marwaha change every (hours)', type: 'number', value: e ? e.marwaha_interval_h : 730, required: true },
-      { name: 'sebabet_interval_h', label: 'Sebabet replacement every (hours)', type: 'number', value: e ? e.sebabet_interval_h : 1000, required: true });
+      { name: 'marwaha_interval_h', label: 'Marwaha change every (hours)', type: 'number', value: e ? e.marwaha_interval_h : 5000, required: true },
+      { name: 'sebabet_interval_h', label: 'Sebabet replacement every (hours)', type: 'number', value: e ? e.sebabet_interval_h : 5000, required: true });
     if (cat === 'tank') fields.push(
       { name: 'capacity_l', label: 'Tank size (litres)', type: 'number', value: e && e.capacity_l, hint: 'Used for the gauge on the dashboard.' },
       { name: 'reorder_level_l', label: 'Order diesel when below (litres)', type: 'number', value: e && e.reorder_level_l });
@@ -355,7 +355,7 @@
       { name: 'capacity_l', label: 'Tank size (litres)', type: 'number', hint: 'Used for the gauge on the dashboard.' },
       { name: 'reorder_level_l', label: 'Order diesel when below (litres)', type: 'number' },
       { name: 'level', label: 'Diesel in the tank today (litres)', type: 'number', hint: 'Consumption is counted from this level.' },
-      { name: 'gens', label: 'Generators, one per line', type: 'textarea', hint: 'Name, then its capacity if you know it. For example: Jounieh - G1, 500' },
+      { name: 'gens', label: 'Generators, one per line', type: 'textarea', hint: 'Name, then its capacity in kVA if you know it. For example: Jounieh - G1, 500' },
     ], onSubmit: async (v) => {
       const taken = (n) => S.db.entities.find((x) => String(x.name).trim().toLowerCase() === n.toLowerCase());
       if (taken(v.name)) throw new Error(`"${taken(v.name).name}" already exists. Choose another name.`);
@@ -371,7 +371,7 @@
       try {
         await Store.insert('cycles', { tank_id: tank.id, code, month: open ? open.month : now.toLocaleString('en-US', { month: 'long' }), year: open ? open.year : now.getFullYear(), start_date: today(), end_date: null, status: 'Open', opening_stock: v.level, physical_check: null });
         if (v.level != null) await Store.insert('tank_readings', { date: today(), tank_id: tank.id, diesel_level: v.level });
-        if (gens.length) await Store.insert('entities', gens.map((g) => ({ category: 'generator', linked_tank_id: tank.id, oil_interval_h: 300, marwaha_interval_h: 730, sebabet_interval_h: 1000, active: true, ...g })));
+        if (gens.length) await Store.insert('entities', gens.map((g) => ({ category: 'generator', linked_tank_id: tank.id, oil_interval_h: 300, marwaha_interval_h: 5000, sebabet_interval_h: 5000, active: true, ...g })));
       } catch (er) { await refresh(); throw new Error(`The tank "${v.name}" was created, but the rest was not finished (${er.message || er}). Complete it in Admin → Sites & generators.`); }
     } });
   }
