@@ -10,9 +10,13 @@ create extension if not exists btree_gist;   -- needed to forbid overlapping cyc
 create table if not exists profiles (
   email      text primary key check (email = lower(email)),
   full_name  text,
-  role       text not null check (role in ('employee', 'manager')),
+  role       text not null check (role in ('employee', 'monitor', 'manager')),
   created_at timestamptz not null default now()
 );
+
+-- Monitor was added later: a database made before it gets the wider list of roles here.
+alter table profiles drop constraint if exists profiles_role_check;
+alter table profiles add constraint profiles_role_check check (role in ('employee', 'monitor', 'manager'));
 
 create or replace function app_email() returns text
 language sql stable as $$ select lower(auth.jwt() ->> 'email') $$;
@@ -179,6 +183,7 @@ end $$;
 -- Everyone on the list can read the data.
 -- Employee: can ADD readings, deliveries, services and problem reports. Nothing else.
 -- Manager: can add, change and delete everything, and read the change history.
+-- Monitor: reads everything a manager reads (user list and change history included). Changes nothing.
 do $$
 declare t text;
 begin
@@ -203,13 +208,13 @@ begin
   end loop;
 end $$;
 
--- The user list is for managers; everyone else only sees their own line.
+-- The user list is for managers and monitors; everyone else only sees their own line.
 drop policy if exists read_all on profiles;
-create policy read_all on profiles for select to authenticated using (app_role() = 'manager' or email = app_email());
+create policy read_all on profiles for select to authenticated using (app_role() in ('manager', 'monitor') or email = app_email());
 
 alter table audit_log enable row level security;
 drop policy if exists read_manager on audit_log;
-create policy read_manager on audit_log for select to authenticated using (app_role() = 'manager');
+create policy read_manager on audit_log for select to authenticated using (app_role() in ('manager', 'monitor'));
 grant select on audit_log to authenticated;
 revoke all on audit_log from anon;
 
@@ -300,7 +305,7 @@ declare
 begin
   perform portal_manager();
   if coalesce(trim(p_name), '') = '' or v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then raise exception 'A name and a valid email are needed.'; end if;
-  if p_role not in ('employee', 'manager') then raise exception 'Choose the kind of account.'; end if;
+  if p_role not in ('employee', 'monitor', 'manager') then raise exception 'Choose the kind of account.'; end if;
   if length(coalesce(p_password, '')) < 10 then raise exception 'The password needs at least 10 characters.'; end if;
   select id into v_id from auth.users where lower(email) = v_email;
   if v_id is not null and exists (select 1 from profiles where email = v_email) then
@@ -334,8 +339,8 @@ begin
   select lower(email) into v_email from auth.users where id = p_id;
   if v_email is null or not exists (select 1 from profiles where email = v_email) then raise exception 'Unknown account.'; end if;
   if p_password is not null and length(p_password) < 10 then raise exception 'The password needs at least 10 characters.'; end if;
-  if p_role is not null and p_role not in ('employee', 'manager') then raise exception 'Unknown role.'; end if;
-  if p_role = 'employee' and v_email = app_email() then raise exception 'You cannot take the manager role away from yourself.'; end if;
+  if p_role is not null and p_role not in ('employee', 'monitor', 'manager') then raise exception 'Unknown role.'; end if;
+  if p_role <> 'manager' and v_email = app_email() then raise exception 'You cannot take the manager role away from yourself.'; end if;
   if p_password is not null then
     update auth.users set encrypted_password = crypt(p_password, gen_salt('bf')), updated_at = now() where id = p_id;
   end if;

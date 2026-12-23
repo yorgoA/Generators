@@ -8,6 +8,11 @@
   const fdate = (iso) => { if (!iso) return '–'; if (!/^\d{4}-\d{2}-\d{2}/.test(iso)) return esc(iso); const [y, m, d] = iso.split('-'); return `${+d} ${MONTHS[+m - 1]} ${y}`; };
   const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   const isMgr = () => S.me && S.me.role === 'manager';
+  // Monitor: sees everything a manager sees, and can change nothing (the database refuses it too).
+  const isMon = () => S.me && S.me.role === 'monitor';
+  const seeAll = () => isMgr() || isMon();
+  // What a monitor cannot do. These buttons are hidden for them (css: .look-only) and refused here.
+  const CHANGES = /^(add|del|edit)-|^(save-entry|flag|resolve-flag|stock-check|close-cycle|do-import|reset-demo)$/;
   const pill = (s) => (s ? `<span class="pill ${s.k}">${esc(s.t)}</span>` : '');
   const opts = (list, sel, blank) => (blank != null ? `<option value="">${esc(blank)}</option>` : '') + list.map(([v, l]) => `<option value="${esc(v)}"${v === sel ? ' selected' : ''}>${esc(l)}</option>`).join('');
 
@@ -81,7 +86,7 @@
     const prevT = before(S.db.tank_readings.filter((r) => r.tank_id === st.tank));
     const dels = S.db.deliveries.filter((d) => d.tank_id === st.tank && d.date === st.date);
     const cyc = c.cycleFor(st.tank, st.date);
-    const locked = (existing) => !!existing && !isMgr();
+    const locked = (existing) => isMon() || (!!existing && !isMgr());
     const val = (key, saved, existing) => { const d = S.draft[`${st.date}|${st.tank}|${key}`]; return !locked(existing) && d !== undefined ? d : saved == null ? '' : saved; };
     const field = (key, label, saved, existing, prev, prevVal, unit, mode) => `<div><label for="e_${key}">${label}</label>
       <input id="e_${key}" type="text" inputmode="decimal" autocomplete="off" data-e="${key}" data-mode="${mode}" data-prev="${prevVal == null ? '' : prevVal}" data-prevdate="${prev ? prev.date : ''}" value="${esc(val(key, saved, existing))}"${locked(existing) ? ' disabled' : ''}>
@@ -107,7 +112,7 @@
           ${field('k:' + g.id, 'kWh meter', r && r.kwh_reading, r, pK, pK && pK.kwh_reading, 'kWh', 'meter')}</div>`;
       }).join('') || '<div class="empty">No generator linked to this site.</div>'}
       <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px;align-items:center;flex-wrap:wrap">
-        ${!isMgr() ? '<span class="small muted">Once saved, only a manager can correct a reading. Check before saving.</span>' : ''}
+        ${isMon() ? '<span class="small muted">Look only: this account cannot enter or change readings.</span>' : !isMgr() ? '<span class="small muted">Once saved, only a manager can correct a reading. Check before saving.</span>' : ''}
         <button data-act="flag">Report a problem</button><button class="primary" data-act="save-entry">Save readings for ${fdate(st.date)}</button></div>
     </div>`;
   };
@@ -287,7 +292,7 @@
       <tbody>${[...c.cycles].reverse().map((x) => `<tr><td><b>${esc(x.code)}</b></td><td>${esc((c.E.get(x.tank_id) || {}).name)}</td><td>${esc(x.month)} ${esc(x.year)}</td><td>${fdate(x.start_date)}</td><td>${fdate(x.end_date)}</td><td><span class="pill ${x.status === 'Open' ? 'ok' : 'missing'}">${esc(x.status)}</span></td>
         <td class="act"><button class="ghost" data-act="edit-cycle" data-id="${x.id}">Edit</button><button class="ghost danger" data-act="del-cycle" data-id="${x.id}">Delete</button></td></tr>`).join('') || '<tr><td colspan="7" class="empty">No cycle yet.</td></tr>'}</tbody></table></div></div>`;
     if (tab === 'users') body = `<div class="card"><div class="head" style="margin-bottom:12px"><h2 style="margin:0">Who can sign in</h2><span class="sp"></span><button class="primary" data-act="add-user">+ Add person</button></div>
-      <p class="small muted">A person signs in with their email and password. Employee: can add readings, deliveries and services, and see everything except Stock, Monthly report and Admin. Manager: everything, including corrections.</p>
+      <p class="small muted">A person signs in with their email and password. Employee: can add readings, deliveries and services, and see everything except Stock, Monthly report and Admin. Manager: everything, including corrections. Monitor: sees everything a manager sees, and cannot add or change anything.</p>
       <div class="tw"><table><thead><tr><th>Email</th><th>Name</th><th>Access</th><th></th></tr></thead>
       <tbody>${S.db.profiles.map((p) => `<tr><td>${esc(p.email)}</td><td>${esc(p.full_name)}</td><td><span class="pill ${p.role === 'manager' ? 'warn' : 'ok'}" style="text-transform:capitalize">${esc(p.role)}</span></td>
         <td class="act">${p.email === S.me.email ? '<span class="small muted">you</span>' : `<button class="ghost" data-act="edit-user" data-id="${esc(p.email)}">Edit</button><button class="ghost danger" data-act="del-user" data-id="${esc(p.email)}">Remove</button>`}</td></tr>`).join('')}</tbody></table></div></div>`;
@@ -397,7 +402,7 @@
     openForm({ title: p ? 'Edit access' : 'Add person', fields: [
       { name: 'email', label: 'Google email', type: 'email', value: p && p.email, required: true, disabled: !!p },
       { name: 'full_name', label: 'Name', value: p && p.full_name },
-      { name: 'role', label: 'Access', type: 'select', options: [['employee', 'Employee'], ['manager', 'Manager']], value: p ? p.role : 'employee', required: true },
+      { name: 'role', label: 'Access', type: 'select', options: [['employee', 'Employee'], ['monitor', 'Monitor (look only)'], ['manager', 'Manager']], value: p ? p.role : 'employee', required: true },
     ], onSubmit: (v) => (p ? Store.update('profiles', p.email, v) : Store.insert('profiles', { ...v, email: v.email.toLowerCase() })) });
   }
 
@@ -440,16 +445,17 @@
   function route() {
     const id = location.hash.slice(1) || 'dashboard';
     const n = NAV.find((x) => x.id === id);
-    return n && (!n.mgr || isMgr()) ? id : 'dashboard';
+    return n && (!n.mgr || seeAll()) ? id : 'dashboard';
   }
   function render() {
     const r = route(), cfg = window.APP_CONFIG || {};
-    const nav = NAV.filter((n) => !n.mgr || isMgr());
+    const nav = NAV.filter((n) => !n.mgr || seeAll());
+    document.body.classList.toggle('look-only', !!isMon());
     $('#app').innerHTML = `<div class="shell"><nav class="side">
       <div class="brand"><i></i><span>${esc(cfg.SITE_NAME || 'Generators')}</span></div>
       ${nav.map((n, i) => `${n.mgr && !nav[i - 1].mgr ? '<div class="sep">Manager</div>' : ''}<a href="#${n.id}" class="${n.id === r ? 'on' : ''}">${n.label}${n.badge ? n.badge() : ''}</a>`).join('')}
       <div class="who"><b title="${esc(S.me.email)}">${esc(S.me.name)}</b><span class="role">${esc(S.me.role)}</span>
-        ${S.me.demo ? `<select data-demo-role aria-label="Demo access level">${opts([['manager', 'View as manager'], ['employee', 'View as employee']], S.me.role)}</select>` : '<button data-act="sign-out">Sign out</button>'}</div>
+        ${S.me.demo ? `<select data-demo-role aria-label="Demo access level">${opts([['manager', 'View as manager'], ['monitor', 'View as monitor'], ['employee', 'View as employee']], S.me.role)}</select>` : '<button data-act="sign-out">Sign out</button>'}</div>
     </nav><main>${S.me.demo ? '<div class="demo-bar"><b>Demo mode.</b> Data stays in this browser only. Switch between employee and manager in the menu. Connect the database (README) to go live.</div>' : ''}${V[r]()}</main></div>`;
     document.querySelectorAll('[data-prev]').forEach(updateDiff);
     if (X.afterRender) X.afterRender();
@@ -475,6 +481,7 @@
 
   document.addEventListener('click', (ev) => {
     const el = ev.target.closest('[data-act]'); if (!el) return;
+    if (isMon() && CHANGES.test(el.dataset.act)) { toast('Look only: this account cannot change anything.', true); return; }
     const fn = A[el.dataset.act]; if (fn) fn(el.dataset.id);
   });
   document.addEventListener('change', async (ev) => {
@@ -508,5 +515,5 @@
       await refresh();
     } catch (e) { $('#app').innerHTML = `<p class="boot">Could not start: ${esc(e.message || e)}</p>`; }
   }
-  window.App = { S, V, A, X, NAV, parseNum, $, esc, fmt, usd, fdate, today, isMgr, pill, opts, toast, openForm, del, find, refresh, render, boot };
+  window.App = { S, V, A, X, NAV, parseNum, $, esc, fmt, usd, fdate, today, isMgr, isMon, seeAll, pill, opts, toast, openForm, del, find, refresh, render, boot };
 })();

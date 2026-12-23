@@ -1,6 +1,6 @@
 // Dashboard, data checks, problem reports, cycle closing, change history, exports.
 (function () {
-  const { S, V, A, X, NAV, $, esc, fmt, usd, fdate, today, isMgr, pill, opts, toast, openForm, refresh, render } = App;
+  const { S, V, A, X, NAV, $, esc, fmt, usd, fdate, today, isMgr, seeAll, pill, opts, toast, openForm, refresh, render } = App;
   const { addDays } = Calc;
   const WD = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 
@@ -32,7 +32,7 @@
     const lastDate = c.tankDays[0] && c.tankDays[0].date;
     const win = lastDate ? c.tankDays.filter((d) => d.date > addDays(lastDate, -30)) : [];
     const series = (f) => c.tanks.map((tk) => ({ name: tk.name, pts: win.filter((d) => d.tank.id === tk.id).map((d) => ({ x: d.date, y: f(d) })) })).filter((s) => s.pts.length);
-    const bad = isMgr() ? issues().filter((i) => i.date >= addDays(t, -30)) : [];
+    const bad = seeAll() ? issues().filter((i) => i.date >= addDays(t, -30)) : [];
     const byType = {};
     for (const i of bad) byType[i.type] = (byType[i.type] || 0) + 1;
 
@@ -51,7 +51,7 @@
     <div class="cols">
       <div class="card"><h2>Today's readings</h2><ul class="alerts">${todo.map((x) => `<li><span>${esc(x.tk.name)}</span>
         ${x.done >= x.total && x.total ? '<span class="pill ok">Done</span>' : `<a href="#entry" data-act="go-entry" data-id="${x.tk.id}"><span class="pill ${x.done ? 'warn' : 'missing'}">${x.done}/${x.total} entered · enter now</span></a>`}</li>`).join('') || '<li class="muted">No site yet.</li>'}</ul>
-        ${isMgr() ? `<h2 style="margin-top:16px">Data checks, last 30 days</h2><ul class="alerts">${Object.entries(byType).map(([k, n]) => `<li><span>${esc(k)}</span><span class="pill ${bad.find((i) => i.type === k).sev}">${n}</span></li>`).join('') || '<li class="muted">Nothing to check.</li>'}
+        ${seeAll() ? `<h2 style="margin-top:16px">Data checks, last 30 days</h2><ul class="alerts">${Object.entries(byType).map(([k, n]) => `<li><span>${esc(k)}</span><span class="pill ${bad.find((i) => i.type === k).sev}">${n}</span></li>`).join('') || '<li class="muted">Nothing to check.</li>'}
           ${openFlags().length ? `<li><span>Problems reported by the team</span><span class="pill bad">${openFlags().length}</span></li>` : ''}</ul><p style="margin:10px 0 0"><a href="#checks">Open Checks</a></p>` : ''}</div>
       <div class="card"><h2>Maintenance</h2><ul class="alerts">${alerts.slice(0, 9).map(({ h, i }) => `<li><span>${esc(h.gen.name)} · ${i.label}</span>
         <span>${i.remaining != null ? `<span class="muted small">${i.remaining < 0 ? fmt(-i.remaining) + ' h late' : fmt(i.remaining) + ' h' + (i.dueDays != null ? ', ~' + fmt(i.dueDays) + ' d' : '')}&nbsp;</span>` : ''}${pill(i.status)}</span></li>`).join('') || '<li class="muted">Everything is up to date.</li>'}</ul>

@@ -11,6 +11,7 @@ const SUPABASE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_iSM
 
 const ROLES = [
   { value: 'employee', label: 'Employee' },
+  { value: 'monitor', label: 'Monitor (look only)' },
   { value: 'manager', label: 'Manager' },
 ];
 const MIN_PASSWORD = 10;
