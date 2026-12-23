@@ -410,13 +410,16 @@
   async function refresh() { S.db = await Store.loadAll(); S.c = Calc.build(S.db); render(); }
 
   function renderLogin(msg) {
-    $('#app').innerHTML = `<div class="login"><div class="card"><h1>${esc((window.APP_CONFIG || {}).SITE_NAME || 'Generators')}</h1>
-      <p class="muted" style="margin:0">Sign in with the Google account your manager registered.</p>
-      <button class="primary" id="g">Sign in with Google</button><hr>
-      <div><label for="em">No Google account? Get a sign-in link by email</label><input id="em" type="email" placeholder="you@example.com"></div>
-      <button id="ml">Send me the link</button><div class="err">${esc(msg || '')}</div></div></div>`;
-    $('#g').onclick = () => Store.signInGoogle().catch((e) => toast(e.message, true));
-    $('#ml').onclick = () => { const v = $('#em').value.trim(); if (!v) return; Store.signInEmail(v).then(() => toast('Check your inbox for the sign-in link.')).catch((e) => toast(e.message, true)); };
+    const to = Store.portalLogin();
+    if (to) { location.assign(to); return; } // on the company domain the portal signs people in
+    $('#app').innerHTML = `<div class="login"><form class="card" id="lf"><h1>${esc((window.APP_CONFIG || {}).SITE_NAME || 'Generators')}</h1>
+      <div><label for="em">Email</label><input id="em" type="email" autocomplete="username" required></div>
+      <div><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password"></div>
+      <button class="primary" type="submit">Sign in</button><hr>
+      <button type="button" id="ml">Email me a sign-in link instead</button><div class="err">${esc(msg || '')}</div></form></div>`;
+    const fail = (e) => { $('#lf .err').textContent = e.message; };
+    $('#lf').onsubmit = (ev) => { ev.preventDefault(); if (!$('#pw').value) return fail(new Error('Type your password, or use the sign-in link.')); Store.signInPassword($('#em').value.trim(), $('#pw').value).then(() => location.reload()).catch(fail); };
+    $('#ml').onclick = () => { const v = $('#em').value.trim(); if (!v) return fail(new Error('Type your email first.')); Store.signInEmail(v).then(() => toast('Check your inbox for the sign-in link.')).catch(fail); };
   }
   function renderDenied() {
     $('#app').innerHTML = `<div class="login"><div class="card"><h1>No access</h1><p style="margin:0"><b>${esc(S.me.email)}</b> is not on the access list. Ask the manager to add this email in Admin → Users &amp; access.</p><button id="so">Sign out</button></div></div>`;

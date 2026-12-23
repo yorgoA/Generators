@@ -106,9 +106,30 @@ window.Store = (function () {
   // ---- Public API ------------------------------------------------------------
   async function init() {
     if (!live) return;
+    const p = portal();
+    if (p) { // session cookie shared with the portal, in the format the portal writes
+      const { createBrowserClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/ssr@0.12.7/+esm');
+      sb = createBrowserClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, { cookieOptions: { domain: p.domain } });
+      return;
+    }
     await loadScript('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2');
     sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
   }
+
+  // One login for all the apps: when this site is opened on a subdomain of the portal
+  // (generators.<company domain>), the portal signs people in and this site reads that session.
+  // On any other address (localhost, the hosting address) it keeps its own login page.
+  function portal() {
+    if (!live) return null;
+    for (const url of [cfg.PORTAL_URL, cfg.PORTAL_LOCAL_URL]) {
+      try {
+        const u = new URL(url);
+        if (location.hostname.endsWith('.' + u.hostname) && location.protocol === u.protocol) return { url: u.origin, domain: u.hostname };
+      } catch (e) { /* not set */ }
+    }
+    return null;
+  }
+  const portalLogin = () => { const p = portal(); return p ? `${p.url}/?next=${encodeURIComponent(location.href)}` : null; };
 
   async function session() {
     if (!live) {
@@ -131,7 +152,16 @@ window.Store = (function () {
     const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: redirectTo() } });
     if (error) throw error;
   }
-  async function signOut() { if (live) await sb.auth.signOut(); }
+  async function signInPassword(email, password) {
+    const { error } = await sb.auth.signInWithPassword({ email, password });
+    if (error) throw new Error(/invalid/i.test(error.message) ? 'Wrong email or password.' : error.message);
+  }
+  async function signOut() {
+    if (!live) return;
+    const p = portal();
+    if (p) { location.assign(p.url + '/logout'); return new Promise(() => {}); } // the portal signs out of every app
+    await sb.auth.signOut();
+  }
   function setDemoRole(role) { localStorage.setItem('generators_demo_role', role); }
 
   async function loadAll() {
@@ -248,5 +278,5 @@ window.Store = (function () {
     return m;
   }
 
-  return { live, uuid, loadScript, init, session, signInGoogle, signInEmail, signOut, setDemoRole, loadAll, insert, update, remove, clearData, replaceAll, resetDemo };
+  return { live, uuid, loadScript, init, session, signInGoogle, signInEmail, signInPassword, signOut, portal, portalLogin, setDemoRole, loadAll, insert, update, remove, clearData, replaceAll, resetDemo };
 })();
