@@ -64,7 +64,8 @@
     let t = String(raw == null ? '' : raw).trim().replace(/[\s\u00a0']/g, '');
     if (t === '') return { value: null };
     if (t.includes(',') && t.includes('.')) t = t.lastIndexOf(',') > t.lastIndexOf('.') ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '');
-    else if (t.includes(',')) t = t.match(/,/g).length > 1 ? t.replace(/,/g, '') : t.replace(',', '.');
+    // The site shows 6,500 for six thousand five hundred, so a comma followed by exactly three digits is read the same way.
+    else if (t.includes(',')) t = t.match(/,/g).length > 1 || /^\d{1,3},\d{3}$/.test(t) ? t.replace(/,/g, '') : t.replace(',', '.');
     return /^\d+(\.\d+)?$/.test(t) ? { value: parseFloat(t) } : { bad: true, value: null };
   }
 
@@ -238,7 +239,7 @@
 
   V.health = () => {
     const hs = S.c.health();
-    return `<div class="head"><h1>Generator health</h1>${isMgr() ? '<span class="sp"></span><button class="primary" data-act="add-gen">+ Add generator</button>' : ''}</div><div class="cols">${hs.map((h) => `<div class="card" style="margin:0">
+    return `<div class="head"><h1>Generator health</h1>${isMgr() ? '<span class="sp"></span><button data-act="add-site">+ Add site</button><button class="primary" data-act="add-gen">+ Add generator</button>' : ''}</div><div class="cols">${hs.map((h) => `<div class="card" style="margin:0">
       <div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><h2 style="margin:0">${esc(h.gen.name)}</h2>${pill(h.overall)}</div>
       ${h.items.map((i) => { const pct = i.remaining == null || !i.interval ? 0 : Math.max(0, Math.min(100, (i.remaining / i.interval) * 100));
         return `<div class="h-item"><div class="top"><b>${i.label}</b>${pill(i.status)}</div><div class="bar"><i class="${i.status.k}" style="width:${i.status.k === 'bad' ? 100 : pct}%"></i></div>
@@ -276,7 +277,7 @@
     const c = S.c, tab = S.adminTab;
     const tabs = [['entities', 'Sites & generators'], ['cycles', 'Cycles'], ['users', 'Users & access'], ['import', 'Import / backup'], ['audit', 'Change history']];
     let body = '';
-    if (tab === 'entities') body = `<div class="card"><div class="head" style="margin-bottom:12px"><h2 style="margin:0">Tanks and generators</h2><span class="sp"></span><button data-act="add-tank">+ Tank</button><button class="primary" data-act="add-gen">+ Generator</button></div>
+    if (tab === 'entities') body = `<div class="card"><div class="head" style="margin-bottom:12px"><h2 style="margin:0">Tanks and generators</h2><span class="sp"></span><button data-act="add-site">+ Site (tank + generators)</button><button data-act="add-tank">+ Tank</button><button class="primary" data-act="add-gen">+ Generator</button></div>
       <div class="tw"><table><thead><tr><th>Name</th><th>Type</th><th>Linked tank</th><th class="num">Capacity</th><th class="num">Oil (h)</th><th class="num">Marwaha (h)</th><th class="num">Sebabet (h)</th><th>Active</th><th></th></tr></thead>
       <tbody>${[...c.tanks, ...c.gens].map((e) => `<tr><td><b>${esc(e.name)}</b></td><td>${e.category === 'tank' ? 'Tank' : 'Generator'}</td><td>${esc((c.E.get(e.linked_tank_id) || {}).name)}</td><td class="num">${e.capacity_kw ? fmt(e.capacity_kw) : e.capacity_l ? fmt(e.capacity_l) + ' L' : ''}</td>
         ${e.category === 'generator' ? `<td class="num">${fmt(e.oil_interval_h)}</td><td class="num">${fmt(e.marwaha_interval_h)}</td><td class="num">${fmt(e.sebabet_interval_h)}</td>` : '<td></td><td></td><td></td>'}
@@ -339,6 +340,36 @@
         }
       } });
   }
+  // A new site in one step: its tank, the running cycle and its generators.
+  function siteForm() {
+    const now = new Date();
+    const open = [...S.db.cycles].filter((x) => x.status === 'Open' && !x.end_date).sort((a, b) => (a.start_date < b.start_date ? 1 : -1))[0];
+    const code = open ? open.code : `${now.getMonth() + 1}_${String(now.getFullYear()).slice(2)}`;
+    openForm({ title: 'Add site', note: `Creates the tank, puts it in cycle ${code} from today, and adds its generators. Everything can be changed later in Admin.`, fields: [
+      { name: 'name', label: 'Tank name', required: true, hint: 'The site and its tank, for example "Jounieh - Khezen".' },
+      { name: 'capacity_l', label: 'Tank size (litres)', type: 'number', hint: 'Used for the gauge on the dashboard.' },
+      { name: 'reorder_level_l', label: 'Order diesel when below (litres)', type: 'number' },
+      { name: 'level', label: 'Diesel in the tank today (litres)', type: 'number', hint: 'Consumption is counted from this level.' },
+      { name: 'gens', label: 'Generators, one per line', type: 'textarea', hint: 'Name, then its capacity if you know it. For example: Jounieh - G1, 500' },
+    ], onSubmit: async (v) => {
+      const taken = (n) => S.db.entities.find((x) => String(x.name).trim().toLowerCase() === n.toLowerCase());
+      if (taken(v.name)) throw new Error(`"${taken(v.name).name}" already exists. Choose another name.`);
+      const gens = [];
+      for (const line of String(v.gens || '').split('\n').map((l) => l.trim()).filter(Boolean)) {
+        const m = line.match(/^(.*?)[,;]\s*([^,;]*)$/), name = (m ? m[1] : line).trim(), cap = m && m[2].trim() ? parseNum(m[2]) : null;
+        if (!name) throw new Error(`A generator line has no name: "${line}".`);
+        if (cap && (cap.bad || cap.value == null)) throw new Error(`"${m[2]}" is not a number (capacity of ${name}).`);
+        if (taken(name) || name.toLowerCase() === v.name.toLowerCase() || gens.some((g) => g.name.toLowerCase() === name.toLowerCase())) throw new Error(`"${name}" is used twice or already exists. Choose another name.`);
+        gens.push({ name, capacity_kw: cap ? cap.value : null });
+      }
+      const [tank] = await Store.insert('entities', { category: 'tank', linked_tank_id: null, name: v.name, capacity_l: v.capacity_l, reorder_level_l: v.reorder_level_l, active: true });
+      try {
+        await Store.insert('cycles', { tank_id: tank.id, code, month: open ? open.month : now.toLocaleString('en-US', { month: 'long' }), year: open ? open.year : now.getFullYear(), start_date: today(), end_date: null, status: 'Open', opening_stock: v.level, physical_check: null });
+        if (v.level != null) await Store.insert('tank_readings', { date: today(), tank_id: tank.id, diesel_level: v.level });
+        if (gens.length) await Store.insert('entities', gens.map((g) => ({ category: 'generator', linked_tank_id: tank.id, oil_interval_h: 300, marwaha_interval_h: 730, sebabet_interval_h: 1000, active: true, ...g })));
+      } catch (er) { await refresh(); throw new Error(`The tank "${v.name}" was created, but the rest was not finished (${er.message || er}). Complete it in Admin → Sites & generators.`); }
+    } });
+  }
   function cycleForm(x) {
     const c = S.c, now = new Date();
     const tankOpts = c.tanks.map((t) => [t.id, t.name]);
@@ -387,7 +418,7 @@
     'del-reading': (id) => del('generator_readings', id, 'reading'),
     'stock-check': (id) => { const x = find('cycles', id); openForm({ title: `Physical check · ${x.code} · ${S.c.E.get(x.tank_id).name}`, fields: [
       { name: 'physical_check', label: 'Measured stock at the end of the cycle (litres)', type: 'number', value: x.physical_check }], onSubmit: (v) => Store.update('cycles', id, v) }); },
-    'add-tank': () => entityForm(null, 'tank'), 'add-gen': () => entityForm(null, 'generator'), 'edit-entity': (id) => entityForm(find('entities', id)), 'del-entity': (id) => del('entities', id, 'item'),
+    'add-site': () => siteForm(), 'add-tank': () => entityForm(null, 'tank'), 'add-gen': () => entityForm(null, 'generator'), 'edit-entity': (id) => entityForm(find('entities', id)), 'del-entity': (id) => del('entities', id, 'item'),
     'add-cycle': () => cycleForm(), 'edit-cycle': (id) => cycleForm(find('cycles', id)), 'del-cycle': (id) => del('cycles', id, 'cycle'),
     'add-user': () => userForm(), 'edit-user': (id) => userForm(S.db.profiles.find((p) => p.email === id)), 'del-user': (id) => del('profiles', id, 'person'),
     'do-import': async () => {
