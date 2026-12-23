@@ -153,3 +153,10 @@ svg.chart text { font-size: 11px; fill: var(--ink-3); }
 .dot.ok { background: var(--ok); } .dot.warn { background: #d6a40d; } .dot.bad { background: var(--bad); }
 ul.alerts li > span:first-child { min-width: 0; }
 .err-bar { background: var(--bad-bg); border-color: #f3b6b1; color: #7f1d1d; }
+
+/* Monitor (look only): nothing that adds, changes or deletes is shown. The same list is refused
+   in js/app.js (CHANGES), and the database refuses it whatever the screen shows. */
+.look-only [data-act^="add-"], .look-only [data-act^="del-"], .look-only [data-act^="edit-"],
+.look-only [data-act="save-entry"], .look-only [data-act="flag"], .look-only [data-act="resolve-flag"],
+.look-only [data-act="stock-check"], .look-only [data-act="close-cycle"], .look-only [data-act="do-import"],
+.look-only [data-act="reset-demo"], .look-only [data-import] { display: none !important; }

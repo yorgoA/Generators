@@ -31,6 +31,24 @@ select count(*) as profiles_visible_to_employee from profiles;
 \echo 'employee import attempt (expect error, data intact):'
 select replace_all_data('{"entities":[]}'::jsonb);
 select count(*) as entities_after_employee_import from entities;
+\echo '--- MONITOR (reads like a manager, changes nothing)'
+reset role;
+insert into profiles values ('mon@x.com','Mon','monitor');
+set role authenticated;
+set request.jwt.claims = '{"email":"mon@x.com"}';
+select 'monitor_sees=' || (select count(*) from entities) || '/' || (select count(*) from profiles) as monitor_reads;
+select 'monitor_history_readable=' || (count(*) >= 0) from audit_log;
+insert into flags (message) values ('monitor tries to report');
+insert into tank_readings (date,tank_id,diesel_level) values (current_date - 1,'00000000-0000-0000-0000-000000000001',50);
+\echo 'monitor update / delete (expect UPDATE 0, DELETE 0):'
+update generator_readings set notes = 'monitor was here';
+delete from flags;
+select 'monitor_left=' || (select count(*) from flags) || '/' || (select count(*) from generator_readings where notes = 'monitor was here');
+select replace_all_data('{"entities":[]}'::jsonb);
+select portal_accounts();
+reset role;
+delete from profiles where email = 'mon@x.com';
+set role authenticated;
 \echo '--- MANAGER'
 set request.jwt.claims = '{"email":"boss@x.com"}';
 update generator_readings set hours_reading = 12 returning hours_reading;
@@ -63,6 +81,9 @@ select 'accounts_after_add=' || jsonb_array_length(portal_accounts() -> 'account
 create temp table sam as select (a ->> 'id')::uuid as id from jsonb_array_elements(portal_accounts() -> 'accounts') a where a ->> 'email' = 'sam@x.com';
 select portal_account_change((select id from sam), 'manager', null);
 select 'role_after_change=' || role from profiles where email = 'sam@x.com';
+select portal_account_change((select id from sam), 'monitor', null);
+select 'role_then=' || role from profiles where email = 'sam@x.com';
+select portal_account_change('00000000-0000-0000-0000-0000000000f1', 'monitor', null);
 select portal_account_remove('00000000-0000-0000-0000-0000000000f1');
 select portal_account_change('00000000-0000-0000-0000-0000000000f1', 'employee', null);
 reset role;

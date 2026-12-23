@@ -17,16 +17,16 @@ Website replacing the "V2 - Generators Diesel/Kwh" Google Sheet: daily meter rea
 
 ## Access levels
 
-| | Employee | Manager |
-|---|---|---|
-| Dashboard, Readings, Deliveries, Services, Health (incl. prices) | see | see |
-| Add daily readings, deliveries, services | yes | yes |
-| Report a problem | yes | yes |
-| Correct or delete an entry | no | yes |
-| Checks, Stock, Monthly report | no | yes |
-| Admin: sites, generators, cycles, users, import, backup, change history | no | yes |
+| | Employee | Monitor | Manager |
+|---|---|---|---|
+| Dashboard, Readings, Deliveries, Services, Health (incl. prices) | see | see | see |
+| Add daily readings, deliveries, services | yes | no | yes |
+| Report a problem | yes | no | yes |
+| Correct or delete an entry | no | no | yes |
+| Checks, Stock, Monthly report | no | see | yes |
+| Admin: sites, generators, cycles, users, import, backup, change history | no | see only (can download a backup) | yes |
 
-What the database itself enforces (`supabase/schema.sql`), even for someone who bypasses the site: an employee cannot change or delete anything, cannot add sites, cycles or users, cannot give themselves manager access, cannot import, cannot see the user list or the change history, and cannot sign an entry with someone else's name. A manager's corrections and deletions are always recorded in the change history.
+What the database itself enforces (`supabase/schema.sql`), even for someone who bypasses the site: an employee cannot change or delete anything, cannot add sites, cycles or users, cannot give themselves manager access, cannot import, cannot see the user list or the change history, and cannot sign an entry with someone else's name. A monitor (look only) reads everything a manager reads and cannot add, change or delete anything, cannot import and cannot manage accounts. A manager's corrections and deletions are always recorded in the change history.
 
 What is only hidden on screen: Checks, Stock and Monthly report. They are built from readings and deliveries, which employees can see anyway, so a technical employee could rebuild those figures.
 
