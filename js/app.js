@@ -470,6 +470,10 @@
       S.me = await Store.session();
       if (!S.me) return renderLogin();
       if (!S.me.role) return renderDenied();
+      // Tell the portal this person has the app open: now, every minute, and when they come back to it.
+      Store.ping();
+      setInterval(Store.ping, 60000);
+      document.addEventListener('visibilitychange', Store.ping);
       await refresh();
     } catch (e) { $('#app').innerHTML = `<p class="boot">Could not start: ${esc(e.message || e)}</p>`; }
   }

@@ -143,6 +143,13 @@ window.Store = (function () {
     return { email, name: (p && p.full_name) || email, role: p ? p.role : null };
   }
 
+  // "I am here", for the portal's Online page (see portal_presence in supabase/schema.sql).
+  // Never shown and never in the way: a failure is ignored.
+  async function ping() {
+    if (!live || !sb || document.hidden) return;
+    try { await sb.rpc('portal_presence_ping'); } catch (e) { /* ignored */ }
+  }
+
   const redirectTo = () => location.origin + location.pathname;
   async function signInGoogle() {
     const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: redirectTo() } });
@@ -278,5 +285,5 @@ window.Store = (function () {
     return m;
   }
 
-  return { live, uuid, loadScript, init, session, signInGoogle, signInEmail, signInPassword, signOut, portal, portalLogin, setDemoRole, loadAll, insert, update, remove, clearData, replaceAll, resetDemo };
+  return { live, uuid, loadScript, init, session, signInGoogle, signInEmail, signInPassword, signOut, ping, portal, portalLogin, setDemoRole, loadAll, insert, update, remove, clearData, replaceAll, resetDemo };
 })();
