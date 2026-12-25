@@ -5,6 +5,7 @@ Website replacing the "V2 - Generators Diesel/Kwh" Google Sheet: daily meter rea
 ## What it does
 
 - **Daily entry**: one screen per site and day. Shows the previous meter value, the difference as you type, warns when a meter goes down, and a 14-day strip (manager, monitor) shows which days are complete, incomplete, missing or a day off. An employee sees only today and the days that were missed in the last 30 days; on a missed day they either enter the readings or mark **No reading taken this day** (day off, holiday), which a manager can remove.
+- **Daily view** (`/daily`, monitor only): one screen made for a phone, look only. Diesel in stock and days left, each site's tank and whether today's readings are entered, the last day entered, what needs attention (diesel to order, services due, missed days, problems reported, entries to fix), the running cycle and the last 7 days. It refreshes itself every 5 minutes. A monitor opening the site lands on it; **Full site** at the bottom goes to the normal screens, and **Daily view** in the menu comes back.
 - **Dashboard**: energy, diesel, efficiency and cost of the current cycle, tank gauge with "days of diesel left", maintenance due, charts of the last 30 days.
 - **Readings, Deliveries, Services**: the history, with filters. Every screen has an **Export CSV** button (opens in Excel).
 - **Health**: oil / Marwaha / Sebabet countdown per generator, with an estimated number of days left.
@@ -13,12 +14,13 @@ Website replacing the "V2 - Generators Diesel/Kwh" Google Sheet: daily meter rea
 - **Stock**: reconciliation per cycle, and a **Close cycle** button (physical check + end date + opens the next cycle).
 - **Monthly report**: per site and per generator, cycle-by-cycle comparison with a chart, printable.
 - **Admin**: sites, generators, tank size and order level, cycles, users, Excel import, backup and restore, and a **change history** of every correction and deletion.
-- **On a phone**: open the site, then "Add to Home Screen": it behaves like an app.
+- **On a phone**: open the site, then "Add to Home Screen": it behaves like an app. Added from the Daily view, the icon opens the Daily view.
 
 ## Access levels
 
 | | Employee | Monitor | Manager |
 |---|---|---|---|
+| Daily view (`/daily`) | no | see | no |
 | Dashboard, Readings, Deliveries, Services, Health (incl. prices) | see | see | see |
 | Add daily readings, deliveries, services | yes | no | yes |
 | Report a problem | yes | no | yes |
@@ -28,11 +30,11 @@ Website replacing the "V2 - Generators Diesel/Kwh" Google Sheet: daily meter rea
 
 What the database itself enforces (`supabase/schema.sql`), even for someone who bypasses the site: an employee cannot change or delete anything, cannot add sites, cycles or users, cannot give themselves manager access, cannot import, cannot see the user list or the change history, and cannot sign an entry with someone else's name. A monitor (look only) reads everything a manager reads and cannot add, change or delete anything, cannot import and cannot manage accounts. A manager's corrections and deletions are always recorded in the change history.
 
-What is only hidden on screen: Checks, Stock and Monthly report. They are built from readings and deliveries, which employees can see anyway, so a technical employee could rebuild those figures.
+What is only hidden on screen: Checks, Stock and Monthly report. They are built from readings and deliveries, which employees can see anyway, so a technical employee could rebuild those figures. The same goes for the Daily view: a manager or an employee who opens `/daily` is sent back to the site, but its numbers come from data they can already read.
 
 ## Try it now (demo mode)
 
-While `js/config.js` is empty the site runs in demo mode: sample data, stored in your browser only. Double-click `index.html`. Use the menu at the bottom left to switch between "manager" and "employee". You can already test your real data: Admin → Import / backup.
+While `js/config.js` is empty the site runs in demo mode: sample data, stored in your browser only. Double-click `index.html`. Use the menu at the bottom left to switch between "manager", "monitor" and "employee". To see the Daily view, choose "View as monitor", then **Daily view** in the menu. You can already test your real data: Admin → Import / backup.
 
 ## Go live (one time, about 30 minutes)
 
@@ -99,6 +101,7 @@ Creates a throwaway local Postgres, loads `supabase/schema.sql` and checks what 
 ## Files
 
 - `index.html`, `css/`, `js/` – the site (no build step).
+- `daily/index.html`, `js/daily.js`, `daily.webmanifest` – the monitors' Daily view.
 - `js/config.js` – database connection.
 - `supabase/schema.sql` – tables, access rights, change history.
 - `tests/` – automated checks.
