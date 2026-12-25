@@ -27,7 +27,7 @@ window.Importer = (function () {
       const d = JSON.parse(await file.text());
       if (!d.entities || !d.generator_readings) throw new Error('This is not a backup file from this site.');
       const data = {};
-      for (const t of ['entities', 'cycles', 'tank_readings', 'generator_readings', 'deliveries', 'services', 'flags']) data[t] = d[t] || [];
+      for (const t of ['entities', 'cycles', 'tank_readings', 'generator_readings', 'deliveries', 'services', 'flags', 'days_off']) data[t] = d[t] || [];
       remapIds(data);
       return { data, warnings: ['Backup file: it restores sites, cycles, readings, deliveries, services and problem reports as saved.'], errors: validate(data) };
     }

@@ -102,13 +102,26 @@
       const done = gens.filter((g) => S.db.generator_readings.some((r) => r.date === d && r.generator_id === g.id)).length;
       const lvl = S.db.tank_readings.some((r) => r.date === d && r.tank_id === st.tank);
       // A day before the site's first reading is not a missed day: the site was not followed yet.
-      const k = done >= gens.length && lvl && gens.length ? 'ok' : done || lvl ? 'warn' : d === t ? 'todo' : !first || d < first ? 'none' : 'bad';
-      cells += `<button class="day ${k}${d === st.date ? ' sel' : ''}" data-act="pick-day" data-id="${d}" title="${fdate(d)}: ${k === 'ok' ? 'complete' : k === 'warn' ? 'incomplete' : k === 'none' ? 'before the first reading' : 'nothing entered'}"><small>${WD[new Date(d + 'T00:00:00Z').getUTCDay()]}</small>${+d.slice(8)}</button>`;
+      const k = done >= gens.length && lvl && gens.length ? 'ok' : done || lvl ? 'warn' : d === t ? 'todo' : c.isOff(st.tank, d) ? 'off' : !first || d < first ? 'none' : 'bad';
+      cells += `<button class="day ${k}${d === st.date ? ' sel' : ''}" data-act="pick-day" data-id="${d}" title="${fdate(d)}: ${k === 'ok' ? 'complete' : k === 'warn' ? 'incomplete' : k === 'none' ? 'before the first reading' : k === 'off' ? 'day off' : 'nothing entered'}"><small>${WD[new Date(d + 'T00:00:00Z').getUTCDay()]}</small>${+d.slice(8)}</button>`;
     }
     return `<div class="strip"><button data-act="day-step" data-id="-1" aria-label="Previous day">‹</button>${cells}<button data-act="day-step" data-id="1" aria-label="Next day"${st.date >= t ? ' disabled' : ''}>›</button></div>
-      <div class="small muted" style="margin:-8px 0 14px"><span class="dot ok"></span> complete <span class="dot warn"></span> incomplete <span class="dot bad"></span> nothing entered</div>`;
+      <div class="small muted" style="margin:-8px 0 14px"><span class="dot ok"></span> complete <span class="dot warn"></span> incomplete <span class="dot bad"></span> nothing entered <span class="dot off"></span> day off</div>`;
   };
   A['pick-day'] = (d) => { S.entry.date = d; render(); };
+  // A day when nobody took the readings: marked once for every site that has nothing that day, so it stops counting as missed.
+  A['add-day-off'] = async (d) => {
+    const c = S.c;
+    const none = (tk) => !S.db.tank_readings.some((r) => r.date === d && r.tank_id === tk.id) && !S.db.generator_readings.some((r) => r.date === d && (c.E.get(r.generator_id) || {}).linked_tank_id === tk.id);
+    const sites = c.tanks.filter((tk) => tk.active !== false && none(tk) && !c.isOff(tk.id, d));
+    if (!sites.length) return;
+    if (!confirm(`No reading was taken on ${fdate(d)} at:\n\n• ${sites.map((tk) => tk.name).join('\n• ')}\n\nMark it as a day off? Only a manager can undo this.`)) return;
+    try {
+      await Store.insert('days_off', sites.map((tk) => ({ date: d, tank_id: tk.id })));
+      S.entry.date = today();
+      await refresh(); toast(`${fdate(d)} marked as a day off.`);
+    } catch (e) { await refresh(); toast(e.message, true); }
+  };
   A['day-step'] = (n) => { const d = addDays(S.entry.date, Number(n)); if (d <= today()) { S.entry.date = d; render(); } };
   A['open-day'] = (id) => { const [date, tank] = id.split('|'); S.entry = { date, tank, seen: today() }; location.hash = '#entry'; render(); };
 

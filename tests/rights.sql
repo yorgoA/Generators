@@ -13,7 +13,10 @@ select count(*) as visible_entities from entities;
 insert into generator_readings (date,generator_id,hours_reading,kwh_reading,created_by) values (current_date,'00000000-0000-0000-0000-000000000002',10,100,'boss@x.com') returning created_by as stamped_as;
 insert into deliveries (date,tank_id,liters,price_per_liter) values (current_date,'00000000-0000-0000-0000-000000000001',100,1.1) returning liters;
 insert into flags (message) values ('meter looks wrong') returning status;
+insert into days_off (date,tank_id,created_by) values (current_date - 1,'00000000-0000-0000-0000-000000000001','boss@x.com') returning 'day_off_by=' || created_by;
 \echo 'employee update / delete (expect UPDATE 0, DELETE 0):'
+delete from days_off;
+select 'days_off_after_employee_delete=' || count(*) from days_off;
 update generator_readings set hours_reading = 99;
 delete from deliveries;
 \echo 'employee forbidden inserts (expect 3 errors):'
@@ -40,6 +43,7 @@ select 'monitor_sees=' || (select count(*) from entities) || '/' || (select coun
 select 'monitor_history_readable=' || (count(*) >= 0) from audit_log;
 insert into flags (message) values ('monitor tries to report');
 insert into tank_readings (date,tank_id,diesel_level) values (current_date - 1,'00000000-0000-0000-0000-000000000001',50);
+insert into days_off (date,tank_id) values (current_date - 2,'00000000-0000-0000-0000-000000000001');
 \echo 'monitor update / delete (expect UPDATE 0, DELETE 0):'
 update generator_readings set notes = 'monitor was here';
 delete from flags;
@@ -55,6 +59,7 @@ update generator_readings set hours_reading = 12 returning hours_reading;
 delete from deliveries returning liters;
 insert into profiles values ('new@x.com','New','employee') returning email;
 update flags set status='resolved', resolved_by='boss@x.com' returning status;
+delete from days_off returning 'manager_removed_day_off=' || date;
 select actor, action, table_name, old_data->>'hours_reading' as old_h, new_data->>'hours_reading' as new_h from audit_log order by id;
 
 \echo 'overlapping cycles (expect 1 error):'

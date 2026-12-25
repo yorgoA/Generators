@@ -118,6 +118,15 @@ create table if not exists flags (               -- "report a problem" from the 
   created_at  timestamptz not null default now()
 );
 
+create table if not exists days_off (            -- a day when no reading was taken at a site (day off, holiday)
+  id          uuid primary key default gen_random_uuid(),
+  date        date not null check (date <= current_date + 1),
+  tank_id     uuid not null references entities(id) on delete cascade,
+  created_by  text default app_email(),
+  created_at  timestamptz not null default now(),
+  unique (date, tank_id)
+);
+
 alter table generator_readings add column if not exists tank_id uuid references entities(id);
 do $$ begin
   if not exists (select 1 from pg_constraint where conname = 'cycles_no_overlap') then
@@ -173,7 +182,7 @@ end $$;
 do $$
 declare t text;
 begin
-  foreach t in array array['tank_readings','generator_readings','deliveries','services','flags'] loop
+  foreach t in array array['tank_readings','generator_readings','deliveries','services','flags','days_off'] loop
     execute format('drop trigger if exists stamp on %I', t);
     execute format('create trigger stamp before insert on %I for each row execute function stamp_author()', t);
   end loop;
@@ -181,13 +190,13 @@ end $$;
 
 -- Access rights ---------------------------------------------------------------
 -- Everyone on the list can read the data.
--- Employee: can ADD readings, deliveries, services and problem reports. Nothing else.
+-- Employee: can ADD readings, deliveries, services, problem reports and days off. Nothing else.
 -- Manager: can add, change and delete everything, and read the change history.
 -- Monitor: reads everything a manager reads (user list and change history included). Changes nothing.
 do $$
 declare t text;
 begin
-  foreach t in array array['profiles','entities','cycles','tank_readings','generator_readings','deliveries','services','flags'] loop
+  foreach t in array array['profiles','entities','cycles','tank_readings','generator_readings','deliveries','services','flags','days_off'] loop
     execute format('alter table %I enable row level security', t);
     execute format('drop policy if exists read_all on %I', t);
     execute format('drop policy if exists add_rows on %I', t);
@@ -200,7 +209,7 @@ begin
     execute format('create trigger audit after update or delete on %I for each row execute function audit_change()', t);
     execute format('grant select, insert, update, delete on %I to authenticated', t);
   end loop;
-  foreach t in array array['tank_readings','generator_readings','deliveries','services','flags'] loop
+  foreach t in array array['tank_readings','generator_readings','deliveries','services','flags','days_off'] loop
     execute format('create policy add_rows on %I for insert to authenticated with check (app_role() in (''employee'',''manager''))', t);
   end loop;
   foreach t in array array['profiles','entities','cycles'] loop
@@ -228,6 +237,7 @@ begin
     raise exception 'Only a manager can import data.' using errcode = '42501';
   end if;
   perform set_config('app.skip_audit', '1', true);
+  delete from days_off where true;
   delete from flags where true;
   delete from services where true;
   delete from deliveries where true;
@@ -264,6 +274,10 @@ begin
   insert into flags (id, date, entity_id, message, status, resolved_by, created_by, created_at)
   select id, date, entity_id, message, coalesce(status, 'open'), resolved_by, coalesce(created_by, 'import'), coalesce(created_at, now())
   from jsonb_populate_recordset(null::flags, coalesce(p -> 'flags', '[]'));
+
+  insert into days_off (id, date, tank_id, created_by, created_at)
+  select id, date, tank_id, coalesce(created_by, 'import'), coalesce(created_at, now())
+  from jsonb_populate_recordset(null::days_off, coalesce(p -> 'days_off', '[]'));
 
   n := jsonb_build_object('entities', (select count(*) from entities), 'cycles', (select count(*) from cycles),
     'generator_readings', (select count(*) from generator_readings), 'tank_readings', (select count(*) from tank_readings),
