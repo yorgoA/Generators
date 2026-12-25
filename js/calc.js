@@ -28,6 +28,8 @@ window.Calc = (function () {
     const tanks = db.entities.filter((e) => e.category === 'tank').sort((a, b) => a.name.localeCompare(b.name));
     const gens = db.entities.filter((e) => e.category === 'generator').sort((a, b) => a.name.localeCompare(b.name));
     const cycles = [...db.cycles].sort((a, b) => (a.start_date < b.start_date ? -1 : 1));
+    const offDays = new Set((db.days_off || []).map((d) => d.tank_id + '|' + d.date)); // days when no reading was taken, on purpose
+    const isOff = (tankId, date) => offDays.has(tankId + '|' + date);
     const cycleFor = (tankId, date) =>
       cycles.find((c) => c.tank_id === tankId && c.start_date <= date && (!c.end_date || c.end_date >= date)) || null;
 
@@ -320,7 +322,7 @@ window.Calc = (function () {
         const have = new Set(rows.filter((r) => r.tank && r.tank.id === t.id).map((r) => r.date));
         const first = [...have].sort()[0];
         if (!first) continue;
-        for (let d = addDays(today, -30); d < today; d = addDays(d, 1)) if (d > first && !have.has(d)) add('warn', 'Missing day', d, t.name, 'No reading entered for this day.', t.id);
+        for (let d = addDays(today, -30); d < today; d = addDays(d, 1)) if (d > first && !have.has(d) && !isOff(t.id, d)) add('warn', 'Missing day', d, t.name, 'No reading entered for this day.', t.id);
       }
       for (const h of health()) for (const i of h.items) if (i.status.k === 'bad') add('bad', 'Service overdue', today, h.gen.name, `${i.label}: ${Math.round(-i.remaining)} h overdue.`, h.gen.linked_tank_id);
       for (const c of cycles) if (c.status === 'Closed' && c.physical_check == null && c.end_date && c.end_date > addDays(today, -120)) add('warn', 'No physical check', c.end_date, (E.get(c.tank_id) || {}).name, `Cycle ${c.code} is closed without a physical stock check.`, c.tank_id);
@@ -332,7 +334,7 @@ window.Calc = (function () {
       return codes.map((code) => { const r = report(code); return { code, ...r.tot, costPerKwh: r.tot.kwh > 0 && r.tot.cost != null ? r.tot.cost / r.tot.kwh : null, start: r.sites.map((s) => s.cycle.start_date).sort()[0] }; });
     }
 
-    return { E, tanks, gens, cycles, codes, cycleFor, rows, tankDays, stock, health, report, tankStatus, checks, cycleCompare };
+    return { E, tanks, gens, cycles, codes, cycleFor, isOff, rows, tankDays, stock, health, report, tankStatus, checks, cycleCompare };
   }
 
   return { build, effStatus, addDays, dayDiff, overlap, SERVICE_TYPES, IDLE_RATE };

@@ -74,6 +74,19 @@
     return /^\d+(\.\d+)?$/.test(t) ? { value: parseFloat(t) } : { bad: true, value: null };
   }
 
+  // Anything saved for this site on this day: the tank level or a meter of one of its generators.
+  const enteredOn = (tankId, d) => S.db.tank_readings.some((r) => r.date === d && r.tank_id === tankId)
+    || S.db.generator_readings.some((r) => r.date === d && (S.c.E.get(r.generator_id) || {}).linked_tank_id === tankId);
+  // The days of the last 30 with nothing entered for this site, days off left out. Nothing counts before the site's first reading.
+  function missedDays(tankId) {
+    const t = today(), out = [];
+    const first = [...S.db.tank_readings.filter((r) => r.tank_id === tankId), ...S.db.generator_readings.filter((r) => (S.c.E.get(r.generator_id) || {}).linked_tank_id === tankId)]
+      .reduce((m, r) => (!m || r.date < m ? r.date : m), null);
+    if (!first) return out;
+    for (let d = Calc.addDays(t, -1); d > first && d >= Calc.addDays(t, -30); d = Calc.addDays(d, -1)) if (!enteredOn(tankId, d) && !S.c.isOff(tankId, d)) out.push(d);
+    return out;
+  }
+
   V.entry = () => {
     const c = S.c, st = S.entry, t = today();
     if (!st.date || (st.seen && st.seen !== t)) st.date = t; // a new day started: never keep yesterday's date by accident
@@ -87,6 +100,13 @@
     const dels = S.db.deliveries.filter((d) => d.tank_id === st.tank && d.date === st.date);
     const cyc = c.cycleFor(st.tank, st.date);
     const full = isMgr() || isMon(); // an employee only enters the day: the cycle and the 14-day follow-up are for whoever supervises
+    const missed = full ? [] : missedDays(st.tank);
+    if (!full && st.date !== t && !missed.includes(st.date)) st.date = t; // an employee enters today or a day that was missed, nothing else
+    const off = S.db.days_off.find((x) => x.tank_id === st.tank && x.date === st.date);
+    const nothing = st.date < t && !enteredOn(st.tank, st.date);
+    const wd = (d) => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' });
+    const dayNote = off ? `<div class="card dayoff"><span><b>Day off.</b> Marked as a day with no reading${off.created_by ? ' by ' + esc(off.created_by) : ''}.</span>${isMgr() ? `<button data-act="del-day-off" data-id="${off.id}">Remove the day off</button>` : ''}</div>`
+      : nothing && !isMon() ? `<div class="card dayoff"><span>Nothing is entered for <b>${fdate(st.date)}</b>. If nobody took the readings that day, mark it instead of leaving it empty.</span><button data-act="add-day-off" data-id="${st.date}">No reading taken this day</button></div>` : '';
     const locked = (existing) => isMon() || (!!existing && !isMgr());
     const val = (key, saved, existing) => { const d = S.draft[`${st.date}|${st.tank}|${key}`]; return !locked(existing) && d !== undefined ? d : saved == null ? '' : saved; };
     const field = (key, label, saved, existing, prev, prevVal, unit, mode) => `<div><label for="e_${key}">${label}</label>
@@ -94,11 +114,14 @@
       <div class="hint">${prev ? `Previous: ${fmt(prevVal, 2)} ${unit} on ${fdate(prev.date)}` : 'No previous reading'} <span class="diff"></span></div></div>`;
     return `<div class="head"><h1>Daily entry</h1><span class="${st.date === t ? 'muted' : 'pill warn'}">${fdate(st.date)}${st.date === t ? ' · today' : ' · not today'}</span></div>
     <div class="card"><div class="entry-top">
-      <div><label for="e_date">Date</label><input id="e_date" type="date" value="${st.date}" max="${t}" data-entry="date"></div>
+      ${full ? `<div><label for="e_date">Date</label><input id="e_date" type="date" value="${st.date}" max="${t}" data-entry="date"></div>`
+        : `<div><label>Day</label><div class="daypick"><button class="${st.date === t ? 'sel' : ''}" data-act="pick-day" data-id="${t}">Today</button>${missed.map((d) => `<button class="miss${st.date === d ? ' sel' : ''}" data-act="pick-day" data-id="${d}">${wd(d)} ${fdate(d)}</button>`).join('')}</div>
+            <div class="hint">${missed.length ? `${missed.length} day${missed.length > 1 ? 's' : ''} not entered at this site: open each one to enter it or to say no reading was taken.` : 'No missed day at this site.'}</div></div>`}
       <div><label for="e_site">Site</label><select id="e_site" data-entry="tank">${opts(c.tanks.map((x) => [x.id, x.name]), st.tank)}</select></div>
       ${full ? `<div><label>Cycle</label><div style="padding-top:8px">${cyc ? `<b>${esc(cyc.code)}</b> <span class="muted">${esc(cyc.status)}</span>` : '<span class="pill bad">No cycle for this date</span>'}</div></div>` : ''}
     </div></div>
     ${full && X.entryStrip ? X.entryStrip() : ''}
+    ${dayNote}
     <div class="card"><h2>Diesel tank</h2>
       ${field('level', 'Tank level today (litres)', tr && tr.diesel_level, tr, prevT, prevT && prevT.diesel_level, 'L', 'tank')}
       <div class="small muted">${dels.length ? `Delivered this day: ${fmt(dels.reduce((s, d) => s + Number(d.liters), 0))} L` : 'No delivery recorded this day.'} <a href="#deliveries">Deliveries</a></div>
@@ -417,6 +440,7 @@
     tab: (id) => { S.adminTab = id; render(); },
     'add-delivery': () => deliveryForm(), 'edit-delivery': (id) => deliveryForm(find('deliveries', id)), 'del-delivery': (id) => del('deliveries', id, 'delivery'),
     'add-service': () => serviceForm(), 'edit-service': (id) => serviceForm(find('services', id)), 'del-service': (id) => del('services', id, 'service'),
+    'del-day-off': (id) => del('days_off', id, 'day off'),
     'edit-reading': (id) => { const r = find('generator_readings', id); openForm({ title: `Edit reading · ${S.c.E.get(r.generator_id).name} · ${fdate(r.date)}`, fields: [
       { name: 'date', label: 'Date', type: 'date', value: r.date, required: true },
       { name: 'hours_reading', label: 'Hours meter', type: 'number', value: r.hours_reading }, { name: 'kwh_reading', label: 'kWh meter', type: 'number', value: r.kwh_reading },
@@ -458,6 +482,7 @@
       <div class="brand"><i></i><span>${esc(cfg.SITE_NAME || 'Generators')}</span></div>
       ${nav.map((n, i) => `${n.mgr && !nav[i - 1].mgr ? '<div class="sep">Manager</div>' : ''}<a href="#${n.id}" class="${n.id === r ? 'on' : ''}">${n.label}${n.badge ? n.badge() : ''}</a>`).join('')}
       <div class="who"><b title="${esc(S.me.email)}">${esc(S.me.name)}</b><span class="role">${esc(S.me.role)}</span>
+        ${isMon() ? '<a class="apps" href="daily/index.html">Daily view</a>' : ''}
         ${portalHome ? `<a class="apps" href="${esc(portalHome)}">All apps</a>` : ''}
         ${S.me.demo ? `<select data-demo-role aria-label="Demo access level">${opts([['manager', 'View as manager'], ['monitor', 'View as monitor'], ['employee', 'View as employee']], S.me.role)}</select>` : '<button data-act="sign-out">Sign out</button>'}</div>
     </nav><main>${S.me.demo ? '<div class="demo-bar"><b>Demo mode.</b> Data stays in this browser only. Switch between employee and manager in the menu. Connect the database (README) to go live.</div>' : ''}${V[r]()}</main></div>`;
@@ -512,6 +537,8 @@
       S.me = await Store.session();
       if (!S.me) return renderLogin();
       if (!S.me.role) return renderDenied();
+      // A monitor opens on the phone view (daily/). Its "Full site" link comes back here with a screen named, so it stays.
+      if (isMon() && !location.hash) return location.replace('daily/index.html');
       // Tell the portal this person has the app open: now, every minute, and when they come back to it.
       Store.ping();
       setInterval(Store.ping, 60000);

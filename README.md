@@ -4,7 +4,7 @@ Website replacing the "V2 - Generators Diesel/Kwh" Google Sheet: daily meter rea
 
 ## What it does
 
-- **Daily entry**: one screen per site and day. Shows the previous meter value, the difference as you type, warns when a meter goes down, and a 14-day strip shows which days are complete, incomplete or missing.
+- **Daily entry**: one screen per site and day. Shows the previous meter value, the difference as you type, warns when a meter goes down, and a 14-day strip (manager, monitor) shows which days are complete, incomplete, missing or a day off. An employee sees only today and the days that were missed in the last 30 days; on a missed day they either enter the readings or mark **No reading taken this day** (day off, holiday), which a manager can remove.
 - **Dashboard**: energy, diesel, efficiency and cost of the current cycle, tank gauge with "days of diesel left", maintenance due, charts of the last 30 days.
 - **Readings, Deliveries, Services**: the history, with filters. Every screen has an **Export CSV** button (opens in Excel).
 - **Health**: oil / Marwaha / Sebabet countdown per generator, with an estimated number of days left.

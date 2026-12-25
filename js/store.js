@@ -2,7 +2,7 @@
 //  - Supabase (real database + Google sign-in) when js/config.js is filled in
 //  - Demo (this browser's storage only) when it is empty
 window.Store = (function () {
-  const TABLES = ['entities', 'cycles', 'tank_readings', 'generator_readings', 'deliveries', 'services', 'flags', 'audit_log', 'profiles'];
+  const TABLES = ['entities', 'cycles', 'tank_readings', 'generator_readings', 'deliveries', 'services', 'flags', 'days_off', 'audit_log', 'profiles'];
   const cfg = window.APP_CONFIG || {};
   const live = !!(cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY);
   const DEMO_KEY = 'generators_demo_db_v2';
@@ -90,7 +90,7 @@ window.Store = (function () {
       { email: 'manager@demo', full_name: 'Demo manager', role: 'manager' },
       { email: 'employee@demo', full_name: 'Demo employee', role: 'employee' },
     ];
-    return { entities, cycles, tank_readings, generator_readings, deliveries, services, flags, audit_log: [], profiles };
+    return { entities, cycles, tank_readings, generator_readings, deliveries, services, flags, days_off: [], audit_log: [], profiles };
   }
   function demoRead() {
     try { const d = JSON.parse(localStorage.getItem(DEMO_KEY)); if (d && d.entities) { for (const t of TABLES) if (!d[t]) d[t] = []; return d; } } catch (e) { /* fall through */ }
@@ -183,7 +183,7 @@ window.Store = (function () {
       const all = [];
       for (let from = 0; ; from += 1000) {
         const { data, error } = await sb.from(t).select('*').order(pk(t)).range(from, from + 999);
-        if (error) throw error;
+        if (error) { if (t === 'days_off') break; throw error; } // the site still opens before the database has this table
         all.push(...data);
         if (data.length < 1000) break;
       }
@@ -240,7 +240,7 @@ window.Store = (function () {
 
   // Empties the data tables (not the user list). Manager only.
   async function clearData() {
-    const order = ['flags', 'services', 'deliveries', 'generator_readings', 'tank_readings', 'cycles'];
+    const order = ['days_off', 'flags', 'services', 'deliveries', 'generator_readings', 'tank_readings', 'cycles'];
     if (!live) {
       const d = demoRead();
       for (const t of [...order, 'entities']) d[t] = [];
@@ -259,7 +259,7 @@ window.Store = (function () {
 
   // Replaces all data (not the user list) in one go: everything is accepted, or nothing changes.
   async function replaceAll(data) {
-    const tables = ['entities', 'cycles', 'tank_readings', 'generator_readings', 'deliveries', 'services', 'flags'];
+    const tables = ['entities', 'cycles', 'tank_readings', 'generator_readings', 'deliveries', 'services', 'flags', 'days_off'];
     if (!live) {
       const d = demoRead();
       for (const t of tables) d[t] = (data[t] || []).map((r) => ({ ...r }));
@@ -278,6 +278,7 @@ window.Store = (function () {
   function friendly(error) {
     const m = error.message || String(error);
     if (/row-level security/i.test(m)) return 'Not allowed with your access level.';
+    if (/days_off/i.test(m) && /schema cache|does not exist/i.test(m)) return 'Days off are not set up in the database yet: ask the manager to run supabase/schema.sql.';
     if (/duplicate key/i.test(m)) return 'This entry already exists (same date).';
     if (/cycles_no_overlap/i.test(m)) return 'These dates overlap another cycle of the same tank.';
     if (/_check"/i.test(m)) return 'A value was refused by the database (negative number, date in the future, or end before start): ' + (error.details || m);
