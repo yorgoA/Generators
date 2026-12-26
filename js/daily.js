@@ -79,7 +79,7 @@
     const portal = Store.portal();
     const at = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
     return `<div class="daily">
-      <header><i class="logo"></i><div class="t"><h1>${esc(cfg.SITE_NAME || 'Generators')} · Generators</h1><p>${esc(utc(t, { weekday: 'long', day: 'numeric', month: 'long' }))}</p></div>
+      <header><img class="logo" src="../icons/logo.png" alt="" width="32" height="30"><div class="t"><h1>${esc(cfg.SITE_NAME || 'Generators')} · Generators</h1><p>${esc(utc(t, { weekday: 'long', day: 'numeric', month: 'long' }))}</p></div>
         <button id="rf" aria-label="Refresh">↻ ${at}</button></header>
       <div id="rferr" class="card warnbox" hidden>Could not refresh. These are the numbers of ${at}.</div>
 

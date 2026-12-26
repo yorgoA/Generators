@@ -1,15 +1,20 @@
+/* The colours, the font and the menu are those of every Aoun Station app: see brand.css,
+   loaded just before this file. This app's accent is the blue of the logo. */
+@font-face { font-family: "IBM Plex Sans"; font-weight: 400; font-display: swap; src: url("../fonts/ibm-plex-sans-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 500; font-display: swap; src: url("../fonts/ibm-plex-sans-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 600 700; font-display: swap; src: url("../fonts/ibm-plex-sans-latin-600-normal.woff2") format("woff2"); }
 :root {
-  --ink: #16202b; --ink-2: #4a5866; --ink-3: #7d8a97;
-  --bg: #f3f1ec; --card: #fff; --line: #e1ddd3;
-  --side: #17222d; --side-ink: #b9c4ce;
-  --accent: #d97706; --accent-ink: #fff; --accent-soft: #fdf1dc;
+  --ink: var(--as-text); --ink-2: var(--as-muted); --ink-3: #77736a;
+  --bg: var(--as-bg); --card: var(--as-surface); --line: var(--as-border);
+  --side: var(--as-nav); --side-ink: var(--as-nav-text);
+  --accent: var(--as-accent); --accent-ink: var(--as-accent-ink); --accent-soft: var(--as-accent-soft);
   --ok: #15803d; --ok-bg: #e3f4e8; --warn: #a16207; --warn-bg: #fdf3c7;
-  --bad: #b91c1c; --bad-bg: #fde4e2; --miss: #5b6672; --miss-bg: #e8ebee;
+  --bad: var(--as-red-text); --bad-bg: #fde4e2; --miss: #5b6672; --miss-bg: #e8ebee;
   --r: 10px;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
-body { font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); }
+body { font: 15px/1.45 "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); }
 h1 { font-size: 22px; margin: 0; letter-spacing: -.01em; }
 h2 { font-size: 15px; margin: 0 0 10px; }
 .boot { padding: 40px; color: var(--ink-3); }
@@ -18,23 +23,14 @@ h2 { font-size: 15px; margin: 0 0 10px; }
 .small { font-size: 12.5px; }
 
 /* Layout */
-.shell { display: grid; grid-template-columns: 216px 1fr; min-height: 100vh; }
-.side { background: var(--side); color: var(--side-ink); padding: 18px 12px; display: flex; flex-direction: column; gap: 4px; position: sticky; top: 0; height: 100vh; }
-.brand { color: #fff; font-weight: 700; font-size: 16px; padding: 4px 10px 14px; display: flex; align-items: center; gap: 8px; }
-.brand i { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); display: inline-block; }
-.side a { color: inherit; text-decoration: none; padding: 8px 10px; border-radius: 8px; display: block; }
-.side a:hover { background: #22303d; color: #fff; }
-.side a.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
-.side .sep { margin: 10px 10px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: #6e7c89; }
-.who { margin-top: auto; padding: 10px; border-top: 1px solid #2a3947; font-size: 13px; }
-.who b { color: #fff; display: block; overflow: hidden; text-overflow: ellipsis; }
-.who .role { display: inline-block; margin: 4px 0 8px; padding: 1px 8px; border-radius: 99px; background: #2a3947; color: #fff; font-size: 11.5px; text-transform: capitalize; }
-.who select, .who button { width: 100%; }
-.who a.apps { text-align: center; border: 1px solid #2a3947; margin-bottom: 6px; padding: 6px 10px; }
+.shell { display: grid; grid-template-columns: var(--as-nav-width) minmax(0, 1fr); min-height: 100vh; }
+.shell > .as-topbar, .shell > .as-scrim { grid-column: 1 / -1; }
+.side { position: sticky; top: 0; height: 100vh; }
+.who select { width: 100%; margin-top: 6px; background: var(--as-nav-raised); border-color: var(--as-nav-line); color: #fff; }
 main { padding: 22px 26px 60px; min-width: 0; }
 .head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
 .head .sp { flex: 1; }
-.demo-bar { background: var(--accent-soft); border: 1px solid #f1d49b; color: #7a4a05; padding: 8px 12px; border-radius: var(--r); margin-bottom: 14px; font-size: 13.5px; }
+.demo-bar { background: var(--warn-bg); border: 1px solid #ecd98a; color: #6b4a04; padding: 8px 12px; border-radius: var(--r); margin-bottom: 14px; font-size: 13.5px; }
 
 /* Cards, KPIs */
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; margin-bottom: 16px; }
@@ -67,7 +63,7 @@ td.act { white-space: nowrap; text-align: right; }
 button, .btn { font: inherit; border: 1px solid var(--line); background: #fff; color: var(--ink); padding: 8px 14px; border-radius: 8px; cursor: pointer; }
 button:hover { border-color: #c9c3b5; }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-button.primary:hover { background: #b96505; }
+button.primary:hover { background: var(--as-accent-hover); border-color: var(--as-accent-hover); }
 button.ghost { border-color: transparent; background: transparent; padding: 4px 8px; color: var(--ink-2); }
 button.ghost:hover { background: #efece5; }
 button.danger { color: var(--bad); }
@@ -109,31 +105,31 @@ ul.alerts li:first-child { border-top: 0; }
 /* Sign in */
 .login { max-width: 380px; margin: 12vh auto; padding: 0 16px; }
 .login .card { display: grid; gap: 12px; padding: 24px; }
+.login .mark { display: flex; align-items: center; gap: 12px; }
+.login .mark img { width: 44px; height: auto; flex: none; }
+.login .mark p { margin: 2px 0 0; color: var(--as-accent-text); font-size: 13px; font-weight: 500; }
 .login hr { border: 0; border-top: 1px solid var(--line); width: 100%; margin: 4px 0; }
 
 #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 10px; opacity: 0; pointer-events: none; transition: opacity .2s; max-width: 90vw; z-index: 50; }
 #toast.show { opacity: 1; } #toast.bad { background: var(--bad); }
 
+/* Phone: the menu is closed (brand.css slides it in), the dark bar on top opens it. */
+@media (max-width: 900px) {
+  .shell { display: block; }
+}
 @media (max-width: 800px) {
-  .shell { grid-template-columns: 1fr; }
-  .side { position: sticky; top: 0; z-index: 5; height: auto; flex-direction: row; align-items: center; overflow-x: auto; padding: 8px; gap: 2px; }
-  .side a { white-space: nowrap; padding: 7px 10px; }
-  .brand { padding: 0 8px 0 4px; } .brand span, .side .sep { display: none; }
-  .who { margin: 0 0 0 8px; padding: 0 0 0 8px; border-top: 0; border-left: 1px solid #2a3947; display: flex; gap: 6px; align-items: center; white-space: nowrap; }
-  .who b, .who .role { display: none; } .who select, .who button { width: auto; padding: 5px 8px; }
-  .who a.apps { margin: 0; padding: 5px 8px; }
   main { padding: 14px 12px 60px; }
   .entry-gen { grid-template-columns: 1fr 1fr; } .entry-gen .name { grid-column: 1 / -1; padding-top: 0; }
 }
 @media print {
-  .side, .noprint, .demo-bar { display: none !important; }
+  .side, .as-topbar, .as-scrim, .noprint, .demo-bar { display: none !important; }
   .shell { display: block; } body { background: #fff; } main { padding: 0; }
   .card, .kpi { break-inside: avoid; }
 }
 
 /* Insights */
-.badge { float: right; background: var(--bad); color: #fff; border-radius: 99px; font-size: 11px; font-weight: 700; padding: 1px 7px; }
-.side a.on .badge { background: #fff; color: var(--bad); }
+.badge { margin-left: auto; background: var(--bad); color: #fff; border-radius: 99px; font-size: 11px; font-weight: 700; padding: 1px 7px; }
+.as-nav-link.is-active .badge { background: #fff; color: var(--bad); }
 .rowsb { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .big { font-size: 28px; font-weight: 700; letter-spacing: -.02em; margin: 8px 0 2px; font-variant-numeric: tabular-nums; }
 .big small { font-size: 13px; font-weight: 400; color: var(--ink-3); letter-spacing: 0; }
@@ -171,7 +167,7 @@ ul.alerts li > span:first-child { min-width: 0; }
 .daily { max-width: 460px; margin: 0 auto; padding: max(18px, env(safe-area-inset-top)) 14px 40px; display: grid; gap: 14px; }
 .daily .card { margin: 0; border-radius: 16px; padding: 18px; }
 .daily header { display: flex; align-items: center; gap: 10px; }
-.daily header .logo { width: 12px; height: 12px; border-radius: 50%; background: var(--accent); flex: none; }
+.daily header .logo { width: 32px; height: auto; flex: none; }
 .daily header .t { margin-right: auto; min-width: 0; }
 .daily header h1 { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .daily header p { margin: 0; font-size: 13px; color: var(--ink-3); }
@@ -197,3 +193,17 @@ ul.alerts li > span:first-child { min-width: 0; }
 .sent b { font-size: 18px; font-variant-numeric: tabular-nums; }
 div.sent:not(.entry-gen) { display: flex; gap: 14px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 10px; }
 .entry-gen.sent .name { padding-top: 0; } .entry-gen.sent .name small { margin-top: 4px; }
+
+/* Dashboard cards that open their page. Maintenance: hours left for each element of each generator. */
+.card.go { cursor: pointer; transition: border-color .15s; } .card.go:hover { border-color: #c9c3b5; }
+.cols > .card { margin: 0; } .cols { margin-bottom: 16px; }
+a.open { font-size: 13px; white-space: nowrap; }
+a.back { display: inline-block; margin-bottom: 10px; font-size: 13.5px; text-decoration: none; color: var(--ink-2); } a.back:hover { color: var(--ink); }
+a.btn { text-decoration: none; display: inline-block; }
+.lines { display: block; line-height: 1.5; margin-top: 2px; }
+.maint { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); margin-top: 12px; }
+.m-gen { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+.m-it { display: grid; grid-template-columns: 62px 1fr auto; gap: 8px; align-items: center; margin-top: 8px; font-size: 13.5px; }
+.m-it span { color: var(--ink-2); } .m-it .bar { margin: 0; }
+.m-it b { font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 84px; text-align: right; }
+.m-it b.bad { color: var(--bad); } .m-it b.warn { color: var(--warn); } .m-it b.missing { color: var(--ink-3); font-weight: 400; }

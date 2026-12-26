@@ -6,14 +6,14 @@ Website replacing the "V2 - Generators Diesel/Kwh" Google Sheet: daily meter rea
 
 - **Daily entry**: one screen per site and day. Shows the previous meter value, the difference as you type, warns when a meter goes down, and a 14-day strip (manager, monitor) shows which days are complete, incomplete, missing or a day off. An employee sees only today and the days that were missed in the last 30 days; on a missed day they either enter the readings or mark **No reading taken this day** (day off, holiday), which a manager can remove. Saving on a missed day asks for confirmation first, so today's readings are not saved under an older day by mistake. Once a tank level or a generator is saved, an employee sees it as **Submitted** with its values, not as fields again; when the whole site is submitted the Save button is gone. A manager sees the same, with an **Edit** button that brings the fields back to correct a value.
 - **Daily view** (`/daily`, monitor only): one screen made for a phone, look only. Diesel in stock and days left, each site's tank and whether today's readings are entered, the last day entered, what needs attention (diesel to order, services due, missed days, problems reported, entries to fix), the running cycle and the last 7 days. It refreshes itself every 5 minutes. A monitor opening the site lands on it; **Full site** at the bottom goes to the normal screens, and **Daily view** in the menu comes back.
-- **Dashboard**: energy, diesel, efficiency and cost of the current cycle, tank gauge with "days of diesel left", maintenance due, charts of the last 30 days.
-- **Readings, Deliveries, Services**: the history, with filters. A generator with no reading saved yet is listed at the top of Readings as "No reading entered yet". Every screen has an **Export CSV** button (opens in Excel).
-- **Health**: oil / Marwaha / Sebabet countdown per generator, with an estimated number of days left.
+- **Dashboard**: energy, diesel, efficiency and cost of the current cycle, tank gauge with "days of diesel left", then one card per subject, each opening its page when clicked: **Maintenance** (hours left before the oil, Marwaha and Sebabet change of every generator) opens Health, **Today's readings** (what is entered today, per site and generator) opens Readings, **Deliveries** (the last ones, with **Add delivery**) opens Deliveries, and for a manager or a monitor **Data checks** opens Checks. Charts of the last 30 days below.
+- **Readings, Deliveries, Services**: the history, with filters. They are not in the menu: Readings and Deliveries open from their dashboard card, Services from **Service log** in Health. A generator with no reading saved yet is listed at the top of Readings as "No reading entered yet". Every screen has an **Export CSV** button (opens in Excel).
+- **Health**: oil / Marwaha / Sebabet countdown per generator, with an estimated number of days left. **Add service** (at the top, or under a generator to have it already chosen) records a change and restarts its countdown.
 - **Checks** (manager): everything that looks wrong, found automatically: missing days, meter going down, tank level rising without a delivery, more hours than the time elapsed, more kWh than the capacity allows, delivery without price, service overdue, cycle closed without physical check.
 - **Report a problem**: an employee cannot change a saved value, but can send a note to the manager, who sees it in Checks.
 - **Stock**: reconciliation per cycle, and a **Close cycle** button (physical check + end date + opens the next cycle).
 - **Monthly report**: per site and per generator, cycle-by-cycle comparison with a chart, printable.
-- **Admin**: sites, generators, tank size and order level, cycles, users, Excel import, backup and restore, and a **change history** of every correction and deletion.
+- **Settings** (manager; called Admin before): add a site or a generator, sites, generators, tank size and order level, cycles, users, Excel import, backup and restore, and a **change history** of every correction and deletion.
 - **Always up to date**: what someone else enters shows up by itself within a minute, on every screen, without reloading the page. Nothing is redrawn while a form is open or a field is being filled.
 - **On a phone**: open the site, then "Add to Home Screen": it behaves like an app. Added from the Daily view, the icon opens the Daily view.
 
@@ -27,7 +27,7 @@ Website replacing the "V2 - Generators Diesel/Kwh" Google Sheet: daily meter rea
 | Report a problem | yes | no | yes |
 | Correct or delete an entry | no | no | yes |
 | Checks, Stock, Monthly report | no | see | yes |
-| Admin: sites, generators, cycles, users, import, backup, change history | no | see only (can download a backup) | yes |
+| Settings: sites, generators, cycles, users, import, backup, change history | no | see only (can download a backup) | yes |
 
 What the database itself enforces (`supabase/schema.sql`), even for someone who bypasses the site: an employee cannot change or delete anything, cannot add sites, cycles or users, cannot give themselves manager access, cannot import, cannot see the user list or the change history, and cannot sign an entry with someone else's name. A monitor (look only) reads everything a manager reads and cannot add, change or delete anything, cannot import and cannot manage accounts. A manager's corrections and deletions are always recorded in the change history.
 
@@ -35,7 +35,7 @@ What is only hidden on screen: Checks, Stock and Monthly report. They are built 
 
 ## Try it now (demo mode)
 
-While `js/config.js` is empty the site runs in demo mode: sample data, stored in your browser only. Double-click `index.html`. Use the menu at the bottom left to switch between "manager", "monitor" and "employee". To see the Daily view, choose "View as monitor", then **Daily view** in the menu. You can already test your real data: Admin → Import / backup.
+While `js/config.js` is empty the site runs in demo mode: sample data, stored in your browser only. Double-click `index.html`. Use the menu at the bottom left to switch between "manager", "monitor" and "employee". To see the Daily view, choose "View as monitor", then **Daily view** in the menu. You can already test your real data: Settings → Import / backup.
 
 ## Go live (one time, about 30 minutes)
 
@@ -71,8 +71,8 @@ At this point the "sign-in link by email" already works. Sign in with the email 
 
 ### 7. Bring your history and your team
 1. In Google Sheets: **File → Download → Microsoft Excel (.xlsx)**.
-2. On the site: **Admin → Import / backup** → choose the file → check the counts → **Replace all data with this file**.
-3. **Admin → Users & access** → **Add person**: the Google email of each employee, access "Employee".
+2. On the site: **Settings → Import / backup** → choose the file → check the counts → **Replace all data with this file**.
+3. **Settings → Users & access** → **Add person**: the Google email of each employee, access "Employee".
 
 ## What changed compared with the sheet
 

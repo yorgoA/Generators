@@ -21,10 +21,30 @@
     clearTimeout(toast.t); toast.t = setTimeout(() => (t.className = ''), bad ? 5000 : 2500);
   }
 
+  // The menu. Same look in every Aoun Station app (css/brand.css): a line drawing, then the name.
+  const ICON = {
+    home: '<path d="M3 11.5 12 4l9 7.5"/><path d="M5 10.5V20h14v-9.5"/>',
+    edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
+    gauge: '<path d="M4 17a8 8 0 1 1 16 0"/><path d="m12 17 4-6"/><path d="M3 20h18"/>',
+    truck: '<path d="M3 6h11v10H3z"/><path d="M14 10h4l3 3v3h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17.5" cy="17.5" r="1.8"/>',
+    tool: '<path d="M20 7.5a4.5 4.5 0 0 1-6.2 4.2L7 18.5 5.5 17l6.8-6.8A4.5 4.5 0 0 1 16.5 4L14 6.5l.5 3 3 .5z"/>',
+    pulse: '<path d="M3 12h4l2.5-7 5 14 2.5-7h4"/>',
+    drop: '<path d="M12 3s6 6.2 6 10.5a6 6 0 0 1-12 0C6 9.2 12 3 12 3z"/>',
+    report: '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/><path d="M10 13h6M10 17h6"/>',
+    sliders: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
+    phone: '<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/>',
+    apps: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',
+    out: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
+    menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+    check: '<circle cx="12" cy="12" r="9"/><path d="m8 12.5 3 3 5-6"/>',
+  };
+  const ico = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[name]}</svg>`;
   const NAV = [
-    { id: 'dashboard', label: 'Dashboard' }, { id: 'entry', label: 'Daily entry' }, { id: 'readings', label: 'Readings' },
-    { id: 'deliveries', label: 'Deliveries' }, { id: 'services', label: 'Services' }, { id: 'health', label: 'Health' },
-    { id: 'stock', label: 'Stock', mgr: true }, { id: 'report', label: 'Monthly report', mgr: true }, { id: 'admin', label: 'Admin', mgr: true },
+    { id: 'dashboard', label: 'Dashboard', icon: 'home' }, { id: 'entry', label: 'Daily entry', icon: 'edit' },
+    // Opened from their card on the dashboard, so not listed in the menu (card: true).
+    { id: 'readings', label: 'Readings', icon: 'gauge', card: true }, { id: 'deliveries', label: 'Deliveries', icon: 'truck', card: true },
+    { id: 'services', label: 'Services', icon: 'tool', card: true, back: 'health' }, { id: 'health', label: 'Health', icon: 'pulse', card: true },
+    { id: 'stock', label: 'Stock', mgr: true, icon: 'drop' }, { id: 'report', label: 'Monthly report', mgr: true, icon: 'report' }, { id: 'settings', label: 'Settings', mgr: true, icon: 'sliders' },
   ];
 
   // ---- Generic form dialog ---------------------------------------------------
@@ -265,19 +285,22 @@
   V.services = () => {
     const c = S.c, f = S.f;
     const rows = S.db.services.filter((s) => !f.gen || s.generator_id === f.gen).sort((a, b) => (a.date < b.date ? 1 : -1));
-    return `<div class="head"><h1>Service log</h1><span class="sp"></span><button class="primary" data-act="add-service">+ Add service</button></div>
+    return `<div class="head"><h1>Service log</h1><span class="sp"></span><button class="primary noprint" data-act="add-service">+ Add service</button></div>
     <div class="filters"><div><label>Generator</label><select data-f="gen">${opts(c.gens.map((g) => [g.id, g.name]), f.gen, 'All generators')}</select></div></div>
     <div class="card"><div class="tw" style="border-top:0;margin-top:-16px"><table><thead><tr><th>Date</th><th>Generator</th><th>Service</th><th class="num">Hours at service</th><th class="num">Oil added (L)</th><th>Mechanic / notes</th><th class="num">Hours before meter reset</th><th>By</th>${isMgr() ? '<th></th>' : ''}</tr></thead>
     <tbody>${rows.map((s) => `<tr><td>${fdate(s.date)}</td><td>${esc((c.E.get(s.generator_id) || {}).name || '?')}</td><td>${esc(s.service_type)}</td><td class="num">${fmt(s.hours_at_service, 2)}</td><td class="num">${s.oil_added_l == null ? '' : fmt(s.oil_added_l, 1)}</td><td class="wrap">${esc(s.notes)}</td><td class="num">${s.hours_before_reset == null ? '' : fmt(s.hours_before_reset, 2)}</td><td class="small muted">${esc(s.created_by)}</td>
       ${isMgr() ? `<td class="act"><button class="ghost" data-act="edit-service" data-id="${s.id}">Edit</button><button class="ghost danger" data-act="del-service" data-id="${s.id}">Delete</button></td>` : ''}</tr>`).join('') || '<tr><td colspan="9" class="empty">No service yet.</td></tr>'}</tbody></table></div></div>`;
   };
-  function serviceForm(s) {
+  function serviceForm(s, genId) {
     const c = S.c;
-    openForm({ title: s ? 'Edit service' : 'Add service', fields: [
+    // Opened from a generator in Health: that generator is chosen, and its last hours meter is shown as a reminder.
+    const gen = !s && genId && c.E.get(genId);
+    const last = gen && c.rows.find((r) => r.gen.id === gen.id && r.hours != null);
+    openForm({ title: s ? 'Edit service' : gen ? `Add service · ${gen.name}` : 'Add service', fields: [
       { name: 'date', label: 'Service date', type: 'date', value: s ? s.date : today(), required: true },
-      { name: 'generator_id', label: 'Generator', type: 'select', options: c.gens.map((g) => [g.id, g.name]), value: s ? s.generator_id : S.f.gen || (c.gens[0] && c.gens[0].id), required: true },
+      { name: 'generator_id', label: 'Generator', type: 'select', options: c.gens.map((g) => [g.id, g.name]), value: s ? s.generator_id : gen ? gen.id : S.f.gen || (c.gens[0] && c.gens[0].id), required: true },
       { name: 'service_type', label: 'Service type', type: 'select', options: SVC.map((x) => [x, x]), value: s ? s.service_type : SVC[0], required: true },
-      { name: 'hours_at_service', label: 'Hours meter at service', type: 'number', value: s && s.hours_at_service },
+      { name: 'hours_at_service', label: 'Hours meter at service', type: 'number', value: s && s.hours_at_service, hint: last ? `Last reading: ${fmt(last.hours, 2)} h on ${fdate(last.date)}. The countdown restarts from the value you type here.` : 'The countdown restarts from this value.' },
       { name: 'oil_added_l', label: 'Oil added (litres)', type: 'number', value: s && s.oil_added_l },
       { name: 'notes', label: 'Mechanic / notes', type: 'textarea', value: s && s.notes },
       { name: 'hours_before_reset', label: 'Extra hours the readings do not show', type: 'number', value: s && s.hours_before_reset, hint: 'Only if the hours meter was reset or replaced after this service: hours run that no reading captured.' },
@@ -286,11 +309,14 @@
 
   V.health = () => {
     const hs = S.c.health();
-    return `<div class="head"><h1>Generator health</h1>${isMgr() ? '<span class="sp"></span><button data-act="add-site">+ Add site</button><button class="primary" data-act="add-gen">+ Add generator</button>' : ''}</div><div class="cols">${hs.map((h) => `<div class="card" style="margin:0">
+    return `<div class="head"><h1>Generator health</h1><span class="sp"></span><a class="btn" href="#services">Service log</a><button class="primary" data-act="add-service">+ Add service</button></div>
+    <p class="muted" style="margin-top:-8px">Hours left before each change. After a change, add it as a service: its countdown starts again.${isMgr() ? ' Generators and sites are added in <a href="#settings">Settings</a>.' : ''}</p>
+    <div class="cols">${hs.map((h) => `<div class="card" style="margin:0">
       <div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><h2 style="margin:0">${esc(h.gen.name)}</h2>${pill(h.overall)}</div>
       ${h.items.map((i) => { const pct = i.remaining == null || !i.interval ? 0 : Math.max(0, Math.min(100, (i.remaining / i.interval) * 100));
         return `<div class="h-item"><div class="top"><b>${i.label}</b>${pill(i.status)}</div><div class="bar"><i class="${i.status.k}" style="width:${i.status.k === 'bad' ? 100 : pct}%"></i></div>
         <div class="small muted">${i.last ? `${i.remaining < 0 ? `<b style="color:var(--bad)">${fmt(-i.remaining, 0)} h overdue</b>` : `${fmt(i.remaining, 0)} h left${i.dueDays != null ? ` (about ${fmt(i.dueDays, 0)} days)` : ''}`} of ${fmt(i.interval)} h · last on ${fdate(i.last.date)}${i.last.hours_at_service != null ? ` at ${fmt(i.last.hours_at_service, 2)} h` : ''}` : `No "${esc(i.type)}" in the service log · every ${fmt(i.interval)} h`}</div></div>`; }).join('')}
+      <div style="margin-top:14px;text-align:right"><button data-act="add-service" data-id="${h.gen.id}">+ Add service</button></div>
       </div>`).join('') || '<div class="card empty">No generator yet.</div>'}</div>`;
   };
 
@@ -320,7 +346,7 @@
       <tbody>${r.perGen.map((g) => `<tr><td>${esc(g.gen.name)}</td><td class="num">${g.days}</td><td class="num">${fmt(g.hours, 1)}</td><td class="num">${g.kwhEstimated > 0 ? '≈ ' : ''}${fmt(g.kwh)}</td><td class="num">${fmt(g.fuel)}</td><td class="num">${fmt(g.eff, 2)}</td><td>${pill(Calc.effStatus(g.eff))}</td><td class="num">${usd(g.cost)}</td></tr>`).join('') || '<tr><td colspan="8" class="empty">No readings in this cycle.</td></tr>'}</tbody></table></div></div>${X.reportExtra ? X.reportExtra(r) : ''}`;
   };
 
-  V.admin = () => {
+  V.settings = () => {
     const c = S.c, tab = S.adminTab;
     const tabs = [['entities', 'Sites & generators'], ['cycles', 'Cycles'], ['users', 'Users & access'], ['import', 'Import / backup'], ['audit', 'Change history']];
     let body = '';
@@ -334,7 +360,7 @@
       <tbody>${[...c.cycles].reverse().map((x) => `<tr><td><b>${esc(x.code)}</b></td><td>${esc((c.E.get(x.tank_id) || {}).name)}</td><td>${esc(x.month)} ${esc(x.year)}</td><td>${fdate(x.start_date)}</td><td>${fdate(x.end_date)}</td><td><span class="pill ${x.status === 'Open' ? 'ok' : 'missing'}">${esc(x.status)}</span></td>
         <td class="act"><button class="ghost" data-act="edit-cycle" data-id="${x.id}">Edit</button><button class="ghost danger" data-act="del-cycle" data-id="${x.id}">Delete</button></td></tr>`).join('') || '<tr><td colspan="7" class="empty">No cycle yet.</td></tr>'}</tbody></table></div></div>`;
     if (tab === 'users') body = `<div class="card"><div class="head" style="margin-bottom:12px"><h2 style="margin:0">Who can sign in</h2><span class="sp"></span><button class="primary" data-act="add-user">+ Add person</button></div>
-      <p class="small muted">A person signs in with their email and password. Employee: can add readings, deliveries and services, and see everything except Stock, Monthly report and Admin. Manager: everything, including corrections. Monitor: sees everything a manager sees, and cannot add or change anything.</p>
+      <p class="small muted">A person signs in with their email and password. Employee: can add readings, deliveries and services, and see everything except Stock, Monthly report and Settings. Manager: everything, including corrections. Monitor: sees everything a manager sees, and cannot add or change anything.</p>
       <div class="tw"><table><thead><tr><th>Email</th><th>Name</th><th>Access</th><th></th></tr></thead>
       <tbody>${S.db.profiles.map((p) => `<tr><td>${esc(p.email)}</td><td>${esc(p.full_name)}</td><td><span class="pill ${p.role === 'manager' ? 'warn' : 'ok'}" style="text-transform:capitalize">${esc(p.role)}</span></td>
         <td class="act">${p.email === S.me.email ? '<span class="small muted">you</span>' : `<button class="ghost" data-act="edit-user" data-id="${esc(p.email)}">Edit</button><button class="ghost danger" data-act="del-user" data-id="${esc(p.email)}">Remove</button>`}</td></tr>`).join('')}</tbody></table></div></div>`;
@@ -353,7 +379,7 @@
         ${!Store.live ? ' <button class="danger" data-act="reset-demo">Reset demo data</button>' : ''}</div>`;
     }
     if (X.adminTab) body = X.adminTab(tab) || body;
-    return `<div class="head"><h1>Admin</h1></div><div class="tabs">${tabs.map(([id, l]) => `<button data-act="tab" data-id="${id}" class="${id === tab ? 'on' : ''}">${l}</button>`).join('')}</div>${body}`;
+    return `<div class="head"><h1>Settings</h1></div><div class="tabs">${tabs.map(([id, l]) => `<button data-act="tab" data-id="${id}" class="${id === tab ? 'on' : ''}">${l}</button>`).join('')}</div>${body}`;
   };
 
   function entityForm(e, category) {
@@ -392,7 +418,7 @@
     const now = new Date();
     const open = [...S.db.cycles].filter((x) => x.status === 'Open' && !x.end_date).sort((a, b) => (a.start_date < b.start_date ? 1 : -1))[0];
     const code = open ? open.code : `${now.getMonth() + 1}_${String(now.getFullYear()).slice(2)}`;
-    openForm({ title: 'Add site', note: `Creates the tank, puts it in cycle ${code} from today, and adds its generators. Everything can be changed later in Admin.`, fields: [
+    openForm({ title: 'Add site', note: `Creates the tank, puts it in cycle ${code} from today, and adds its generators. Everything can be changed later in Settings.`, fields: [
       { name: 'name', label: 'Tank name', required: true, hint: 'The site and its tank, for example "Jounieh - Khezen".' },
       { name: 'capacity_l', label: 'Tank size (litres)', type: 'number', hint: 'Used for the gauge on the dashboard.' },
       { name: 'reorder_level_l', label: 'Order diesel when below (litres)', type: 'number' },
@@ -414,7 +440,7 @@
         await Store.insert('cycles', { tank_id: tank.id, code, month: open ? open.month : now.toLocaleString('en-US', { month: 'long' }), year: open ? open.year : now.getFullYear(), start_date: today(), end_date: null, status: 'Open', opening_stock: v.level, physical_check: null });
         if (v.level != null) await Store.insert('tank_readings', { date: today(), tank_id: tank.id, diesel_level: v.level });
         if (gens.length) await Store.insert('entities', gens.map((g) => ({ category: 'generator', linked_tank_id: tank.id, oil_interval_h: 300, marwaha_interval_h: 5000, sebabet_interval_h: 5000, active: true, ...g })));
-      } catch (er) { await refresh(); throw new Error(`The tank "${v.name}" was created, but the rest was not finished (${er.message || er}). Complete it in Admin → Sites & generators.`); }
+      } catch (er) { await refresh(); throw new Error(`The tank "${v.name}" was created, but the rest was not finished (${er.message || er}). Complete it in Settings → Sites & generators.`); }
     } });
   }
   function cycleForm(x) {
@@ -458,7 +484,7 @@
     print: () => window.print(),
     tab: (id) => { S.adminTab = id; render(); },
     'add-delivery': () => deliveryForm(), 'edit-delivery': (id) => deliveryForm(find('deliveries', id)), 'del-delivery': (id) => del('deliveries', id, 'delivery'),
-    'add-service': () => serviceForm(), 'edit-service': (id) => serviceForm(find('services', id)), 'del-service': (id) => del('services', id, 'service'),
+    'add-service': (id) => serviceForm(null, id), 'edit-service': (id) => serviceForm(find('services', id)), 'del-service': (id) => del('services', id, 'service'),
     'del-day-off': (id) => del('days_off', id, 'day off'),
     'edit-reading': (id) => { const r = find('generator_readings', id); openForm({ title: `Edit reading · ${S.c.E.get(r.generator_id).name} · ${fdate(r.date)}`, fields: [
       { name: 'date', label: 'Date', type: 'date', value: r.date, required: true },
@@ -487,24 +513,30 @@
 
   // ---- Shell -----------------------------------------------------------------
   function route() {
-    const id = location.hash.slice(1) || 'dashboard';
+    let id = location.hash.slice(1) || 'dashboard';
+    if (id === 'admin') id = 'settings'; // its former name: old links and bookmarks still open it
     const n = NAV.find((x) => x.id === id);
     return n && (!n.mgr || seeAll()) ? id : 'dashboard';
   }
   function render() {
     const r = route(), cfg = window.APP_CONFIG || {};
-    const nav = NAV.filter((n) => !n.mgr || seeAll());
+    const nav = NAV.filter((n) => !n.card && (!n.mgr || seeAll()));
+    const here = NAV.find((n) => n.id === r), up = here.card ? NAV.find((n) => n.id === (here.back || 'dashboard')) : null;
     // Back to the portal and its list of apps. Only when this site is opened through the portal.
     const portalHome = Store.portal() ? Store.portal().url + '/' : null;
     document.body.classList.toggle('look-only', !!isMon());
-    $('#app').innerHTML = `<div class="shell"><nav class="side">
-      <div class="brand"><i></i><span>${esc(cfg.SITE_NAME || 'Generators')}</span></div>
-      ${nav.map((n, i) => `${n.mgr && !nav[i - 1].mgr ? '<div class="sep">Manager</div>' : ''}<a href="#${n.id}" class="${n.id === r ? 'on' : ''}">${n.label}${n.badge ? n.badge() : ''}</a>`).join('')}
-      <div class="who"><b title="${esc(S.me.email)}">${esc(S.me.name)}</b><span class="role">${esc(S.me.role)}</span>
-        ${isMon() ? '<a class="apps" href="daily/index.html">Daily view</a>' : ''}
-        ${portalHome ? `<a class="apps" href="${esc(portalHome)}">All apps</a>` : ''}
-        ${S.me.demo ? `<select data-demo-role aria-label="Demo access level">${opts([['manager', 'View as manager'], ['monitor', 'View as monitor'], ['employee', 'View as employee']], S.me.role)}</select>` : '<button data-act="sign-out">Sign out</button>'}</div>
-    </nav><main>${S.me.demo ? '<div class="demo-bar"><b>Demo mode.</b> Data stays in this browser only. Switch between employee and manager in the menu. Connect the database (README) to go live.</div>' : ''}${V[r]()}</main></div>`;
+    // The company on the first line, this app on the second: the same in every app.
+    const brand = `<a class="as-brand" href="#dashboard"><img class="as-brand-mark" src="icons/logo.png" alt="" width="38" height="36"><span class="as-brand-text"><b>${esc(cfg.SITE_NAME || 'Aoun Station')}</b><small>Generators</small></span></a>`;
+    $('#app').innerHTML = `<div class="shell">
+      <header class="as-topbar">${brand}<button class="as-menu-button" type="button" data-menu aria-label="Open the menu">${ico('menu')}</button></header>
+      <button class="as-scrim" type="button" data-menu aria-label="Close the menu"></button>
+      <nav class="side as-side as-drawer">${brand}
+      <div class="as-nav">${nav.map((n, i) => `${n.mgr && !nav[i - 1].mgr ? '<p class="as-nav-group">Manager</p>' : ''}<a href="#${n.id}" class="as-nav-link${n.id === r ? ' is-active' : ''}"${n.id === r ? ' aria-current="page"' : ''}>${ico(n.icon)}<span>${n.label}</span>${n.badge ? n.badge() : ''}</a>`).join('')}</div>
+      <div class="who as-side-foot"><div class="as-who"><b title="${esc(S.me.email)}">${esc(S.me.name)}</b><span>${esc(S.me.role)}</span></div>
+        ${isMon() ? `<a class="as-nav-link" href="daily/index.html">${ico('phone')}<span>Daily view</span></a>` : ''}
+        ${portalHome ? `<a class="as-nav-link" href="${esc(portalHome)}">${ico('apps')}<span>All apps</span></a>` : ''}
+        ${S.me.demo ? `<select data-demo-role aria-label="Demo access level">${opts([['manager', 'View as manager'], ['monitor', 'View as monitor'], ['employee', 'View as employee']], S.me.role)}</select>` : `<button class="as-nav-link" data-act="sign-out">${ico('out')}<span>Sign out</span></button>`}</div>
+    </nav><main>${S.me.demo ? '<div class="demo-bar"><b>Demo mode.</b> Data stays in this browser only. Switch between employee and manager in the menu. Connect the database (README) to go live.</div>' : ''}${up ? `<a class="back noprint" href="#${up.id}">‹ ${up.label}</a>` : ''}${V[r]()}</main></div>`;
     document.querySelectorAll('[data-prev]').forEach(updateDiff);
     if (X.afterRender) X.afterRender();
   }
@@ -530,7 +562,7 @@
   function renderLogin(msg) {
     const to = Store.portalLogin();
     if (to) { location.assign(to); return; } // on the company domain the portal signs people in
-    $('#app').innerHTML = `<div class="login"><form class="card" id="lf"><h1>${esc((window.APP_CONFIG || {}).SITE_NAME || 'Generators')}</h1>
+    $('#app').innerHTML = `<div class="login"><form class="card" id="lf"><div class="mark"><img src="icons/logo.png" alt="" width="44" height="42"><div><h1>${esc((window.APP_CONFIG || {}).SITE_NAME || 'Aoun Station')}</h1><p>Generators</p></div></div>
       <div><label for="em">Email</label><input id="em" type="email" autocomplete="username" required></div>
       <div><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password"></div>
       <button class="primary" type="submit">Sign in</button><hr>
@@ -540,11 +572,17 @@
     $('#ml').onclick = () => { const v = $('#em').value.trim(); if (!v) return fail(new Error('Type your email first.')); Store.signInEmail(v).then(() => toast('Check your inbox for the sign-in link.')).catch(fail); };
   }
   function renderDenied() {
-    $('#app').innerHTML = `<div class="login"><div class="card"><h1>No access</h1><p style="margin:0"><b>${esc(S.me.email)}</b> is not on the access list. Ask the manager to add this email in Admin → Users &amp; access.</p><button id="so">Sign out</button></div></div>`;
+    $('#app').innerHTML = `<div class="login"><div class="card"><h1>No access</h1><p style="margin:0"><b>${esc(S.me.email)}</b> is not on the access list. Ask the manager to add this email in Settings → Users &amp; access.</p><button id="so">Sign out</button></div></div>`;
     $('#so').onclick = A['sign-out'];
   }
 
   document.addEventListener('click', (ev) => {
+    // Phone: the button of the top bar opens the menu; the veil, or picking a page, closes it.
+    if (ev.target.closest('[data-menu]')) { document.body.classList.toggle('as-menu-open'); return; }
+    if (ev.target.closest('.as-side a')) document.body.classList.remove('as-menu-open');
+    // A dashboard card opens its page, unless a link or a button inside it was the target.
+    const go = ev.target.closest('[data-go]');
+    if (go && !ev.target.closest('a, button') && !String(getSelection())) { location.hash = '#' + go.dataset.go; return; }
     const el = ev.target.closest('[data-act]'); if (!el) return;
     if (isMon() && CHANGES.test(el.dataset.act)) { toast('Look only: this account cannot change anything.', true); return; }
     const fn = A[el.dataset.act]; if (fn) fn(el.dataset.id);
