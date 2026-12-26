@@ -30,8 +30,15 @@
       const gens = c.gens.filter((g) => g.linked_tank_id === tk.id && g.active !== false).map((g) => ({ g, r: S.db.generator_readings.find((r) => r.date === t && r.generator_id === g.id) }));
       return { tk, gens, done: gens.filter((x) => x.r).length, total: gens.length, level: S.db.tank_readings.find((r) => r.date === t && r.tank_id === tk.id) };
     });
+    // While a site is not complete for today the card sits alone above Maintenance, so it cannot be missed.
+    // Once every site is done it goes back beside Deliveries.
+    const isDone = (x) => x.done >= x.total && x.total && x.level;
+    const waiting = todo.filter((x) => !isDone(x)).length;
     const dels = [...S.db.deliveries].sort((x, y) => (x.date < y.date ? 1 : x.date > y.date ? -1 : 0));
     const open = (id, label) => `<a class="open noprint" href="#${id}">${label} ›</a>`;
+    const readings = `<div class="card go${waiting ? ' todo' : ''}" data-go="readings"><div class="rowsb"><h2 style="margin:0">Today's readings${waiting ? ` <span class="pill warn">${waiting} of ${todo.length} site${todo.length > 1 ? 's' : ''} to complete</span>` : ''}</h2>${open('readings', 'Open Readings')}</div><ul class="alerts">${todo.map((x) => `<li><span><b>${esc(x.tk.name)}</b>
+        <span class="small muted lines">Tank: ${x.level ? fmt(x.level.diesel_level) + ' L' : 'not entered'}${x.gens.map(({ g, r }) => `<br>${esc(g.name)}: ${r ? `${fmt(r.hours_reading, 2)} h · ${fmt(r.kwh_reading, 1)} kWh` : 'not entered'}`).join('')}</span></span>
+        ${isDone(x) ? '<span class="pill ok">Done</span>' : `<a href="#entry" data-act="go-entry" data-id="${x.tk.id}"><span class="pill ${x.done || x.level ? 'warn' : 'missing'}">${x.done}/${x.total} entered · enter now</span></a>`}</li>`).join('') || '<li class="muted">No site yet.</li>'}</ul></div>`;
     const lastDate = c.tankDays[0] && c.tankDays[0].date;
     const win = lastDate ? c.tankDays.filter((d) => d.date > addDays(lastDate, -30)) : [];
     const series = (f) => c.tanks.map((tk) => ({ name: tk.name, pts: win.filter((d) => d.tank.id === tk.id).map((d) => ({ x: d.date, y: f(d) })) })).filter((s) => s.pts.length);
@@ -51,14 +58,13 @@
       ${x.level == null ? '<p class="muted">No tank level entered yet.</p>' : `<div class="big">${x.estimated ? '≈ ' : ''}${fmt(x.level)} <small>litres${x.capacity ? ' of ' + fmt(x.capacity) : ''}</small></div>
       ${x.pct != null ? `<div class="bar tall"><i class="${x.status.k}" style="width:${x.pct}%"></i>${x.reorder && x.capacity ? `<u style="left:${Math.min(100, (x.reorder / x.capacity) * 100)}%" title="Order level"></u>` : ''}</div>` : ''}
       <div class="small muted">${x.perDay ? `About ${fmt(x.perDay)} L per day lately · <b>${fmt(x.daysLeft, 1)} days left</b> (empty around ${fdate(x.emptyOn)})` : 'Not enough history for a forecast'} · ${x.estimated ? `estimated from ${fmt(x.measured)} L measured on ${fdate(x.lastDate)}${x.elapsed ? ` (${x.elapsed} day${x.elapsed > 1 ? 's' : ''} ago)` : ''}${x.pending ? `, plus ${fmt(x.pending)} L delivered since` : ''}` : `measured ${fdate(x.lastDate)}`}${!x.capacity && isMgr() ? ' · set the tank size in Settings for a gauge' : ''}</div>`}</div>`).join('')}</div>
+    ${waiting ? readings : ''}
     <div class="card go" data-go="health"><div class="rowsb"><h2 style="margin:0">Maintenance</h2>${open('health', 'Open Health')}</div>
       <p class="small muted" style="margin:4px 0 0">${!parts.length ? 'No generator yet.' : [count('bad') && `<b style="color:var(--bad)">${count('bad')} late</b>`, count('warn') && `<b style="color:var(--warn)">${count('warn')} due soon</b>`, count('missing') && `${count('missing')} with no service yet`].filter(Boolean).join(' · ') || 'Everything is up to date.'}${next ? ` · Next: ${esc(next.h.gen.name)}, ${next.i.label} in ${fmt(next.i.remaining)} h${next.i.dueDays != null ? ` (about ${fmt(next.i.dueDays)} days)` : ''}` : ''}</p>
       <div class="maint">${health.map((h) => `<div class="m-gen"><div class="rowsb"><b>${esc(h.gen.name)}</b>${pill(h.overall)}</div>
         ${h.items.map((i) => `<div class="m-it"><span>${i.label}</span><div class="bar"><i class="${i.status.k}" style="width:${i.status.k === 'bad' ? 100 : i.remaining == null || !i.interval ? 0 : Math.max(0, Math.min(100, (i.remaining / i.interval) * 100))}%"></i></div><b class="${i.status.k}">${left(i)}</b></div>`).join('')}</div>`).join('')}</div></div>
     <div class="cols">
-      <div class="card go" data-go="readings"><div class="rowsb"><h2 style="margin:0">Today's readings</h2>${open('readings', 'Open Readings')}</div><ul class="alerts">${todo.map((x) => `<li><span><b>${esc(x.tk.name)}</b>
-        <span class="small muted lines">Tank: ${x.level ? fmt(x.level.diesel_level) + ' L' : 'not entered'}${x.gens.map(({ g, r }) => `<br>${esc(g.name)}: ${r ? `${fmt(r.hours_reading, 2)} h · ${fmt(r.kwh_reading, 1)} kWh` : 'not entered'}`).join('')}</span></span>
-        ${x.done >= x.total && x.total && x.level ? '<span class="pill ok">Done</span>' : `<a href="#entry" data-act="go-entry" data-id="${x.tk.id}"><span class="pill ${x.done || x.level ? 'warn' : 'missing'}">${x.done}/${x.total} entered · enter now</span></a>`}</li>`).join('') || '<li class="muted">No site yet.</li>'}</ul></div>
+      ${waiting ? '' : readings}
       <div class="card go" data-go="deliveries"><div class="rowsb"><h2 style="margin:0">Deliveries</h2>${open('deliveries', 'Open Deliveries')}</div>
         <p class="small muted" style="margin:4px 0 0">${rep ? `${fmt(rep.tot.delivered)} L delivered in cycle ${esc(code)}` : ''}${dels[0] ? `${rep ? ' · ' : ''}last one ${fdate(dels[0].date)}` : ''}</p>
         <ul class="alerts">${dels.slice(0, 4).map((d) => `<li><span>${fdate(d.date)} · ${esc((c.E.get(d.tank_id) || {}).name || '?')}</span><b class="num">${fmt(d.liters)} L</b></li>`).join('') || '<li class="muted">No delivery yet.</li>'}</ul>

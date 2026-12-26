@@ -41,8 +41,9 @@
   const ico = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[name]}</svg>`;
   const NAV = [
     { id: 'dashboard', label: 'Dashboard', icon: 'home' }, { id: 'entry', label: 'Daily entry', icon: 'edit' },
+    { id: 'deliveries', label: 'Deliveries', icon: 'truck' },
     // Opened from their card on the dashboard, so not listed in the menu (card: true).
-    { id: 'readings', label: 'Readings', icon: 'gauge', card: true }, { id: 'deliveries', label: 'Deliveries', icon: 'truck', card: true },
+    { id: 'readings', label: 'Readings', icon: 'gauge', card: true },
     { id: 'services', label: 'Services', icon: 'tool', card: true, back: 'health' }, { id: 'health', label: 'Health', icon: 'pulse', card: true },
     { id: 'stock', label: 'Stock', mgr: true, icon: 'drop' }, { id: 'report', label: 'Monthly report', mgr: true, icon: 'report' }, { id: 'settings', label: 'Settings', mgr: true, icon: 'sliders' },
   ];
