@@ -76,9 +76,10 @@
     if (toFix) todo.push({ text: 'Entries to fix', note: 'last 30 days', s: { k: 'bad', t: String(toFix) } });
     todo.sort((a, b) => (a.s.k === b.s.k ? 0 : a.s.k === 'bad' ? -1 : 1));
 
-    const portal = Store.portal();
+    const portal = Store.portal(); // opened through the portal: the top line goes back to it, to open another app
     const at = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
     return `<div class="daily">
+      ${portal ? `<a class="back" href="${esc(portal.url)}/"><span aria-hidden="true">←</span> All apps</a>` : ''}
       <header><img class="logo" src="../icons/logo.png" alt="" width="32" height="30"><div class="t"><h1>${esc(cfg.SITE_NAME || 'Generators')} · Generators</h1><p>${esc(utc(t, { weekday: 'long', day: 'numeric', month: 'long' }))}</p></div>
         <button id="rf" aria-label="Refresh">↻ ${at}</button></header>
       <div id="rferr" class="card warnbox" hidden>Could not refresh. These are the numbers of ${at}.</div>
@@ -121,7 +122,7 @@
         <p class="small muted">Diesel is counted from one tank level to the next: a day with no level shows with the next one entered.</p>
       </section>
 
-      <footer><a href="${HOME}#dashboard">Full site</a>${portal ? `<a href="${esc(portal.url)}/">All apps</a>` : ''}<button id="th">${document.documentElement.classList.contains('dark') || (!document.documentElement.classList.contains('light') && matchMedia('(prefers-color-scheme: dark)').matches) ? 'Light mode' : 'Dark mode'}</button>${me.demo ? '' : '<button id="so">Sign out</button>'}</footer>
+      <footer><a href="${HOME}#dashboard">Full site</a><button id="th">${document.documentElement.classList.contains('dark') || (!document.documentElement.classList.contains('light') && matchMedia('(prefers-color-scheme: dark)').matches) ? 'Light mode' : 'Dark mode'}</button>${me.demo ? '' : '<button id="so">Sign out</button>'}</footer>
     </div>`;
   }
 
