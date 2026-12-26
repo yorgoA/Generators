@@ -62,6 +62,7 @@ insert into profiles values ('new@x.com','New','employee') returning email;
 update flags set status='resolved', resolved_by='boss@x.com' returning status;
 delete from days_off returning 'manager_removed_day_off=' || date;
 insert into check_reviews (key,verdict) values ('Efficiency|2026-01-01|Gen A|','normal') returning 'check_answer_by=' || created_by;
+update check_reviews set note='meter replaced' returning 'check_note=' || note;
 update check_reviews set verdict='edit' returning 'check_answer_now=' || verdict;
 insert into check_reviews (key,verdict) values ('k2','maybe');
 select actor, action, table_name, old_data->>'hours_reading' as old_h, new_data->>'hours_reading' as new_h from audit_log order by id;

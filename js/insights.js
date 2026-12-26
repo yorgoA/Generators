@@ -17,14 +17,22 @@
   const recentBad = () => pending().length + openFlags().length;
   // The manager's answer to a line, and the buttons to give it.
   const answer = (i) => (i.review === 'normal' ? '<span class="pill ok">Normal</span>' : i.review === 'edit' ? '<span class="pill bad">Needs edit</span>' : '');
-  const answerBtns = (i) => (!isMgr() ? '' : `${i.review === 'normal' ? '' : `<button data-act="check-normal" data-id="${esc(i.key)}">Normal</button>`}${i.review === 'edit' ? '' : `<button data-act="check-edit" data-id="${esc(i.key)}">Needs edit</button>`}${i.review ? `<button class="ghost" data-act="check-undo" data-id="${esc(i.key)}">Undo</button>` : ''}`);
+  const answerBtns = (i) => (!isMgr() ? '' : `<button data-act="check-normal" data-id="${esc(i.key)}">${i.review !== 'normal' ? 'Normal' : i.reviewNote ? 'Edit note' : 'Add note'}</button>${i.review === 'edit' ? '' : `<button data-act="check-edit" data-id="${esc(i.key)}">Needs edit</button>`}${i.review ? `<button class="ghost" data-act="check-undo" data-id="${esc(i.key)}">Undo</button>` : ''}`);
+  // Why a line was answered Normal, in the manager's words. Shown under the line.
+  const noteOf = (i) => (i.review === 'normal' && i.reviewNote ? `<br><span class="small rvnote">Note: ${esc(i.reviewNote)}${i.reviewBy ? ` <span class="muted">· ${esc(i.reviewBy)}</span>` : ''}</span>` : '');
+  const save = (i, verdict, note) => (i.reviewId ? Store.update('check_reviews', i.reviewId, { verdict, note }) : Store.insert('check_reviews', { key: i.key, verdict, note }));
   async function review(key, verdict) {
     const i = issues().find((x) => x.key === key);
     if (!i || !isMgr()) return;
+    if (verdict === 'normal') {
+      openForm({ title: i.review === 'normal' ? 'Note on this line' : 'Mark as normal', note: `${fdate(i.date)} · ${i.type} · ${i.who}. ${i.msg}`, submitLabel: i.review === 'normal' ? 'Save' : 'Mark as normal', fields: [
+        { name: 'note', label: 'Note (optional)', type: 'textarea', value: i.reviewNote, hint: 'Why it is normal, for whoever reads this later. Example: meter replaced on that day.' },
+      ], onSubmit: (v) => save(i, 'normal', v.note) });
+      return;
+    }
     try {
       if (!verdict) await Store.remove('check_reviews', i.reviewId);
-      else if (i.reviewId) await Store.update('check_reviews', i.reviewId, { verdict });
-      else await Store.insert('check_reviews', { key, verdict });
+      else await save(i, verdict, null);
       await refresh(); toast(verdict === 'normal' ? 'Marked as normal' : verdict === 'edit' ? 'Marked as needing an edit' : 'Answer removed');
     } catch (e) { await refresh(); toast(e.message, true); }
   }
@@ -120,7 +128,7 @@
       <div><label>Answer</label><select data-f="cstate">${opts([['open', 'Still open'], ['new', 'Not answered yet'], ['edit', 'Needs edit'], ['normal', 'Marked as normal'], ['all', 'Everything']], state)}</select></div>
     </div>
     <div class="card"><div class="tw" style="border-top:0;margin-top:-16px"><table><thead><tr><th>Date</th><th>Severity</th><th>Kind</th><th>Where</th><th>What</th><th></th></tr></thead>
-      <tbody>${shown.map((i) => `<tr${i.review === 'normal' ? ' class="reviewed"' : ''}><td>${fdate(i.date)}</td><td>${answer(i) || `<span class="pill ${i.sev}">${i.sev === 'bad' ? 'To fix' : 'To look at'}</span>`}</td><td>${esc(i.type)}</td><td>${esc(i.who)}</td><td class="wrap">${esc(i.msg)}</td>
+      <tbody>${shown.map((i) => `<tr${i.review === 'normal' ? ' class="reviewed"' : ''}><td>${fdate(i.date)}</td><td>${answer(i) || `<span class="pill ${i.sev}">${i.sev === 'bad' ? 'To fix' : 'To look at'}</span>`}</td><td>${esc(i.type)}</td><td>${esc(i.who)}</td><td class="wrap">${esc(i.msg)}${noteOf(i)}</td>
         <td class="act"><span class="rv">${i.tankId ? `<button class="ghost" data-act="open-day" data-id="${i.date}|${i.tankId}">Open day</button>` : ''}${answerBtns(i)}</span></td></tr>`).join('') || '<tr><td colspan="6" class="empty">No problem found for this filter.</td></tr>'}</tbody></table></div></div>
     ${list.length > shown.length ? `<p class="muted small">Showing the first ${shown.length} of ${list.length}. Narrow the filter to see the rest.</p>` : ''}`;
   };
@@ -148,7 +156,7 @@
   X.entryChecks = () => {
     const st = S.entry, list = issues().filter((i) => i.date === st.date && i.tankId === st.tank);
     if (!list.length) return '';
-    return `<div class="card"><h2>Checks for this day</h2><ul class="alerts daychecks">${list.map((i) => `<li${i.review === 'normal' ? ' class="reviewed"' : ''}><span>${answer(i) || `<span class="pill ${i.sev}">${i.sev === 'bad' ? 'To fix' : 'To look at'}</span>`} <b>${esc(i.type)}</b> · ${esc(i.who)}<br><span class="small">${esc(i.msg)}</span></span><span class="rv">${answerBtns(i)}</span></li>`).join('')}</ul>
+    return `<div class="card"><h2>Checks for this day</h2><ul class="alerts daychecks">${list.map((i) => `<li${i.review === 'normal' ? ' class="reviewed"' : ''}><span>${answer(i) || `<span class="pill ${i.sev}">${i.sev === 'bad' ? 'To fix' : 'To look at'}</span>`} <b>${esc(i.type)}</b> · ${esc(i.who)}<br><span class="small">${esc(i.msg)}</span>${noteOf(i)}</span><span class="rv">${answerBtns(i)}</span></li>`).join('')}</ul>
       ${isMgr() ? '<p class="small muted" style="margin:8px 0 0">Normal: not a mistake, the line stops counting. Needs edit: it stays in Checks until the value is corrected with Edit below.</p>' : ''}</div>`;
   };
   A['pick-day'] = (d) => { S.entry.date = d; render(); };
