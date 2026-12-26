@@ -17,24 +17,23 @@
   const recentBad = () => pending().length + openFlags().length;
   // The manager's answer to a line, and the buttons to give it.
   const answer = (i) => (i.review === 'normal' ? '<span class="pill ok">Normal</span>' : i.review === 'edit' ? '<span class="pill bad">Needs edit</span>' : '');
-  const answerBtns = (i) => (!isMgr() ? '' : `<button data-act="check-normal" data-id="${esc(i.key)}">${i.review !== 'normal' ? 'Normal' : i.reviewNote ? 'Edit note' : 'Add note'}</button>${i.review === 'edit' ? '' : `<button data-act="check-edit" data-id="${esc(i.key)}">Needs edit</button>`}${i.review ? `<button class="ghost" data-act="check-undo" data-id="${esc(i.key)}">Undo</button>` : ''}`);
-  // Why a line was answered Normal, in the manager's words. Shown under the line.
-  const noteOf = (i) => (i.review === 'normal' && i.reviewNote ? `<br><span class="small rvnote">Note: ${esc(i.reviewNote)}${i.reviewBy ? ` <span class="muted">· ${esc(i.reviewBy)}</span>` : ''}</span>` : '');
+  const LABEL = { normal: 'Normal', edit: 'Needs edit' };
+  // The button of the answer already given edits its note; the other one changes the answer.
+  const answerBtns = (i) => (!isMgr() ? '' : `${['normal', 'edit'].map((v) => `<button data-act="check-${v}" data-id="${esc(i.key)}">${i.review !== v ? LABEL[v] : i.reviewNote ? 'Edit note' : 'Add note'}</button>`).join('')}${i.review ? `<button class="ghost" data-act="check-undo" data-id="${esc(i.key)}">Undo</button>` : ''}`);
+  // The manager's own words on the answer: why it is normal, or what has to be corrected. Shown under the line.
+  const noteOf = (i) => (i.review && i.reviewNote ? `<br><span class="small rvnote">Note: ${esc(i.reviewNote)}${i.reviewBy ? ` <span class="muted">· ${esc(i.reviewBy)}</span>` : ''}</span>` : '');
   const save = (i, verdict, note) => (i.reviewId ? Store.update('check_reviews', i.reviewId, { verdict, note }) : Store.insert('check_reviews', { key: i.key, verdict, note }));
   async function review(key, verdict) {
     const i = issues().find((x) => x.key === key);
     if (!i || !isMgr()) return;
-    if (verdict === 'normal') {
-      openForm({ title: i.review === 'normal' ? 'Note on this line' : 'Mark as normal', note: `${fdate(i.date)} · ${i.type} · ${i.who}. ${i.msg}`, submitLabel: i.review === 'normal' ? 'Save' : 'Mark as normal', fields: [
-        { name: 'note', label: 'Note (optional)', type: 'textarea', value: i.reviewNote, hint: 'Why it is normal, for whoever reads this later. Example: meter replaced on that day.' },
-      ], onSubmit: (v) => save(i, 'normal', v.note) });
+    if (verdict) { // a note written for one answer is not carried over to the other
+      const same = i.review === verdict, title = verdict === 'normal' ? 'Mark as normal' : 'Mark as needing an edit';
+      openForm({ title: same ? 'Note on this line' : title, note: `${fdate(i.date)} · ${i.type} · ${i.who}. ${i.msg}`, submitLabel: same ? 'Save' : title, fields: [
+        { name: 'note', label: 'Note (optional)', type: 'textarea', value: same ? i.reviewNote : null, hint: verdict === 'normal' ? 'Why it is normal, for whoever reads this later. Example: meter replaced on that day.' : 'What has to be corrected, or what to check first. Example: ask for the real kWh value.' },
+      ], onSubmit: (v) => save(i, verdict, v.note) });
       return;
     }
-    try {
-      if (!verdict) await Store.remove('check_reviews', i.reviewId);
-      else await save(i, verdict, null);
-      await refresh(); toast(verdict === 'normal' ? 'Marked as normal' : verdict === 'edit' ? 'Marked as needing an edit' : 'Answer removed');
-    } catch (e) { await refresh(); toast(e.message, true); }
+    try { await Store.remove('check_reviews', i.reviewId); await refresh(); toast('Answer removed'); } catch (e) { await refresh(); toast(e.message, true); }
   }
   A['check-normal'] = (key) => review(key, 'normal');
   A['check-edit'] = (key) => review(key, 'edit');
