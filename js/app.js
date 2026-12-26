@@ -101,13 +101,22 @@
     const cyc = c.cycleFor(st.tank, st.date);
     const full = isMgr() || isMon(); // an employee only enters the day: the cycle and the 14-day follow-up are for whoever supervises
     const missed = full ? [] : missedDays(st.tank);
-    if (!full && st.date !== t && !missed.includes(st.date)) st.date = t; // an employee enters today or a day that was missed, nothing else
+    // An employee enters today or a day that was missed, nothing else. A missed day just saved stays on screen,
+    // shown as submitted: jumping back to Today's empty fields looked as if nothing had been saved.
+    const kept = !full && st.keep === `${st.date}|${st.tank}`;
+    if (!full && st.date !== t && !missed.includes(st.date) && !kept) st.date = t;
     const off = S.db.days_off.find((x) => x.tank_id === st.tank && x.date === st.date);
     const nothing = st.date < t && !enteredOn(st.tank, st.date);
     const wd = (d) => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' });
     const dayNote = off ? `<div class="card dayoff"><span><b>Day off.</b> Marked as a day with no reading${off.created_by ? ' by ' + esc(off.created_by) : ''}.</span>${isMgr() ? `<button data-act="del-day-off" data-id="${off.id}">Remove the day off</button>` : ''}</div>`
       : nothing && !isMon() ? `<div class="card dayoff"><span>Nothing is entered for <b>${fdate(st.date)}</b>. If nobody took the readings that day, mark it instead of leaving it empty.</span><button data-act="add-day-off" data-id="${st.date}">No reading taken this day</button></div>` : '';
     const locked = (existing) => isMon() || (!!existing && !isMgr());
+    // What is already saved shows as submitted, not as fields again. A manager gets the fields back with Edit, to correct.
+    const editing = isMgr() && st.edit === `${st.date}|${st.tank}`;
+    const sent = (x) => `<span class="pill ok">Submitted</span>${x.created_by ? ` <span class="small muted">by ${esc(x.created_by)}</span>` : ''}`;
+    const readingOf = (g) => S.db.generator_readings.find((x) => x.date === st.date && x.generator_id === g.id);
+    const anySent = !!tr || gens.some(readingOf);
+    const allSent = !editing && !!tr && gens.length > 0 && gens.every(readingOf);
     const val = (key, saved, existing) => { const d = S.draft[`${st.date}|${st.tank}|${key}`]; return !locked(existing) && d !== undefined ? d : saved == null ? '' : saved; };
     const field = (key, label, saved, existing, prev, prevVal, unit, mode) => `<div><label for="e_${key}">${label}</label>
       <input id="e_${key}" type="text" inputmode="decimal" autocomplete="off" data-e="${key}" data-mode="${mode}" data-prev="${prevVal == null ? '' : prevVal}" data-prevdate="${prev ? prev.date : ''}" value="${esc(val(key, saved, existing))}"${locked(existing) ? ' disabled' : ''}>
@@ -115,7 +124,7 @@
     return `<div class="head"><h1>Daily entry</h1><span class="${st.date === t ? 'muted' : 'pill warn'}">${fdate(st.date)}${st.date === t ? ' · today' : ' · not today'}</span></div>
     <div class="card"><div class="entry-top">
       ${full ? `<div><label for="e_date">Date</label><input id="e_date" type="date" value="${st.date}" max="${t}" data-entry="date"></div>`
-        : `<div><label>Day</label><div class="daypick"><button class="${st.date === t ? 'sel' : ''}" data-act="pick-day" data-id="${t}">Today</button>${missed.map((d) => `<button class="miss${st.date === d ? ' sel' : ''}" data-act="pick-day" data-id="${d}">${wd(d)} ${fdate(d)}</button>`).join('')}</div>
+        : `<div><label>Day</label><div class="daypick"><button class="${st.date === t ? 'sel' : ''}" data-act="pick-day" data-id="${t}">Today · ${wd(t)} ${fdate(t)}</button>${kept ? `<button class="sel" data-act="pick-day" data-id="${st.date}">${wd(st.date)} ${fdate(st.date)} · saved</button>` : ''}${missed.map((d) => `<button class="miss${st.date === d ? ' sel' : ''}" data-act="pick-day" data-id="${d}">${wd(d)} ${fdate(d)}</button>`).join('')}</div>
             <div class="hint">${missed.length ? `${missed.length} day${missed.length > 1 ? 's' : ''} not entered at this site: open each one to enter it or to say no reading was taken.` : 'No missed day at this site.'}</div></div>`}
       <div><label for="e_site">Site</label><select id="e_site" data-entry="tank">${opts(c.tanks.map((x) => [x.id, x.name]), st.tank)}</select></div>
       ${full ? `<div><label>Cycle</label><div style="padding-top:8px">${cyc ? `<b>${esc(cyc.code)}</b> <span class="muted">${esc(cyc.status)}</span>` : '<span class="pill bad">No cycle for this date</span>'}</div></div>` : ''}
@@ -123,11 +132,14 @@
     ${full && X.entryStrip ? X.entryStrip() : ''}
     ${dayNote}
     <div class="card"><h2>Diesel tank</h2>
-      ${field('level', 'Tank level today (litres)', tr && tr.diesel_level, tr, prevT, prevT && prevT.diesel_level, 'L', 'tank')}
+      ${tr && !editing ? `<div class="sent"><div><label>Tank level (litres)</label><b>${fmt(tr.diesel_level)}</b></div><div>${sent(tr)}</div></div>`
+        : field('level', 'Tank level today (litres)', tr && tr.diesel_level, tr, prevT, prevT && prevT.diesel_level, 'L', 'tank')}
       <div class="small muted">${dels.length ? `Delivered this day: ${fmt(dels.reduce((s, d) => s + Number(d.liters), 0))} L` : 'No delivery recorded this day.'} <a href="#deliveries">Deliveries</a></div>
       <h2 style="margin-top:18px">Generators</h2>
       ${gens.map((g) => {
-        const r = S.db.generator_readings.find((x) => x.date === st.date && x.generator_id === g.id);
+        const r = readingOf(g);
+        if (r && !editing) return `<div class="entry-gen sent"><div class="name">${esc(g.name)}<small>${sent(r)}${r.notes ? `<br>${esc(r.notes)}` : ''}</small></div>
+          <div><label>Hours meter</label><b>${fmt(r.hours_reading, 2)}</b></div><div><label>kWh meter</label><b>${fmt(r.kwh_reading, 1)}</b></div></div>`;
         const list = S.db.generator_readings.filter((x) => x.generator_id === g.id);
         const pH = before(list.filter((x) => x.hours_reading != null)), pK = before(list.filter((x) => x.kwh_reading != null));
         return `<div class="entry-gen"><div class="name">${esc(g.name)}<small>${g.capacity_kw ? 'Capacity ' + fmt(g.capacity_kw) : ''}${r ? ` · entered${r.created_by ? ' by ' + esc(r.created_by) : ''}` : ''}</small>
@@ -136,8 +148,8 @@
           ${field('k:' + g.id, 'kWh meter', r && r.kwh_reading, r, pK, pK && pK.kwh_reading, 'kWh', 'meter')}</div>`;
       }).join('') || '<div class="empty">No generator linked to this site.</div>'}
       <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px;align-items:center;flex-wrap:wrap">
-        ${isMon() ? '<span class="small muted">Look only: this account cannot enter or change readings.</span>' : !isMgr() ? '<span class="small muted">Once saved, only a manager can correct a reading. Check before saving.</span>' : ''}
-        <button data-act="flag">Report a problem</button><button class="primary" data-act="save-entry">Save readings for ${fdate(st.date)}</button></div>
+        ${isMon() ? '<span class="small muted">Look only: this account cannot enter or change readings.</span>' : allSent ? `<span class="small muted">Everything is submitted for ${fdate(st.date)}. ${isMgr() ? 'Use Edit to correct a value.' : 'If a value is wrong, report it: only a manager can correct it.'}</span>` : !isMgr() ? '<span class="small muted">Once saved, only a manager can correct a reading. Check before saving.</span>' : ''}
+        <button data-act="flag">Report a problem</button>${isMgr() && anySent ? `<button data-act="edit-entry" data-id="${editing ? '' : `${st.date}|${st.tank}`}">${editing ? 'Cancel edit' : 'Edit'}</button>` : ''}${allSent ? '' : `<button class="primary" data-act="save-entry">Save readings for ${fdate(st.date)}</button>`}</div>
     </div>`;
   };
 
@@ -185,6 +197,8 @@
       }
     } catch (e) { return toast(e.message, true); }
     if (!tankOp && !inserts.length && !updates.length) return toast('Nothing new to save.');
+    // An employee on a missed day: make sure today's readings are not saved under that older day by mistake.
+    if (!isMgr() && date !== today() && !confirm(`These readings will be saved for ${fdate(date)}, a day that was missed, NOT for today.\n\nIf they are today's readings, press Cancel and choose "Today" at the top.\n\nSave for ${fdate(date)}?`)) return;
     if (warn.length && !confirm(`Please check before saving:\n\n• ${warn.join('\n• ')}\n\nSave anyway?`)) return;
     const btn = $('[data-act="save-entry"]'); if (btn) btn.disabled = true;
     try {
@@ -192,6 +206,7 @@
       if (tankOp) await tankOp();
       for (const u of updates) await u();
       for (const key of Object.keys(S.draft)) if (key.startsWith(`${date}|${tankId}|`)) delete S.draft[key];
+      st.edit = null; st.keep = `${date}|${tankId}`;
       await refresh(); toast(`Readings saved for ${fdate(date)}`);
     } catch (e) { await refresh(); toast(`${e.message} Check what was saved before trying again.`, true); }
   }
@@ -202,6 +217,8 @@
     let rows = c.rows.filter((r) => (!f.code || (r.cycle && r.cycle.code === f.code)) && (!f.tank || (r.tank && r.tank.id === f.tank)) && (!f.gen || r.gen.id === f.gen));
     const total = rows.length, limit = f.limit || 150;
     rows = rows.slice(0, limit);
+    // A generator with no reading saved yet has no line of its own: say so, or it looks forgotten.
+    const empty = f.code ? [] : gensOf.filter((g) => g.active !== false && (!f.gen || g.id === f.gen) && !c.rows.some((r) => r.gen.id === g.id));
     return `<div class="head"><h1>Readings</h1><span class="sp"></span><a class="btn noprint" href="#entry">+ Daily entry</a></div>
     <div class="filters">
       <div><label>Cycle</label><select data-f="code">${opts(c.codes.map((x) => [x, x]), f.code, 'All cycles')}</select></div>
@@ -209,13 +226,14 @@
       <div><label>Generator</label><select data-f="gen">${opts(gensOf.map((g) => [g.id, g.name]), f.gen, 'All generators')}</select></div>
     </div>
     <div class="card"><div class="tw" style="border-top:0;margin-top:-16px"><table><thead><tr><th>Date</th><th>Cycle</th><th>Generator</th><th class="num">Hours meter</th><th class="num">Working h</th><th class="num">kWh meter</th><th class="num">Working kWh</th><th class="num">Tank level</th><th class="num">Tank used</th><th class="num">Diesel share</th><th class="num">kWh/L</th><th>Status</th><th>Notes</th>${isMgr() ? '<th></th>' : ''}</tr></thead>
-    <tbody>${rows.map((r) => {
+    <tbody>${empty.map((g) => `<tr><td>–</td><td>–</td><td>${esc(g.name)}</td><td colspan="${isMgr() ? 11 : 10}"><span class="pill missing">No reading entered yet</span> <a class="noprint" href="#entry" data-act="go-entry" data-id="${g.linked_tank_id}">Open Daily entry</a></td></tr>`).join('')}${rows.map((r) => {
       const d = r.tankDay;
       const flag = r.kEstimated ? '<span class="pill warn">kWh estimated from hours</span>' : r.oddH || r.oddK ? '<span class="pill bad">Meter value not counted</span>' : r.resetH || r.resetK ? '<span class="pill warn">Meter restarted</span>' : d && d.consumed != null && d.consumed < 0 ? '<span class="pill warn">Level rose: delivery missing?</span>' : !d ? '<span class="pill missing">No tank level</span>' : pill(r.status);
       return `<tr><td>${fdate(r.date)}</td><td>${esc(r.cycle ? r.cycle.code : '–')}</td><td>${esc(r.gen.name)}</td><td class="num">${fmt(r.hours, 2)}</td><td class="num">${fmt(r.workH, 2)}</td><td class="num">${fmt(r.kwh, 1)}</td><td class="num">${r.kEstimated ? '≈ ' : ''}${fmt(r.workK, 1)}</td>
         <td class="num">${d ? fmt(d.level) : '–'}</td><td class="num">${d ? fmt(d.consumed) : '–'}</td><td class="num">${fmt(r.fuel, 1)}</td><td class="num">${fmt(r.eff, 2)}</td><td>${flag}</td><td class="small">${esc(r.notes)}</td>
         ${isMgr() ? `<td class="act"><button class="ghost" data-act="edit-reading" data-id="${r.id}">Edit</button><button class="ghost danger" data-act="del-reading" data-id="${r.id}">Delete</button></td>` : ''}</tr>`;
-    }).join('') || `<tr><td colspan="14" class="empty">No readings for this filter.</td></tr>`}</tbody></table></div></div>
+    }).join('')}
+    ${rows.length || empty.length ? '' : '<tr><td colspan="14" class="empty">No readings for this filter.</td></tr>'}</tbody></table></div></div>
     ${total > limit ? `<p class="muted">Showing ${limit} of ${total}. <button data-act="more">Show more</button></p>` : `<p class="muted small">${total} reading(s). Diesel share: idle generators count ${Calc.IDLE_RATE} L/h, the rest of the tank's consumption is split by kWh.</p>`}`;
   };
 
@@ -435,6 +453,7 @@
   const A = {
     'go-entry': (id) => { S.entry = { date: today(), tank: id, seen: today() }; },
     'save-entry': saveEntry,
+    'edit-entry': (id) => { S.entry.edit = id || null; render(); },
     more: () => { S.f.limit = (S.f.limit || 150) + 300; render(); },
     print: () => window.print(),
     tab: (id) => { S.adminTab = id; render(); },

@@ -192,3 +192,8 @@ ul.alerts li > span:first-child { min-width: 0; }
 .daily .warnbox { background: var(--warn-bg); border-color: #ecd98a; color: #6b4a04; padding: 12px 16px; }
 .daily footer { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 4px; }
 .daily footer a, .daily footer button { font-size: 13.5px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); text-decoration: none; }
+
+/* Daily entry: a reading already submitted, shown as values instead of fields */
+.sent b { font-size: 18px; font-variant-numeric: tabular-nums; }
+div.sent:not(.entry-gen) { display: flex; gap: 14px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 10px; }
+.entry-gen.sent .name { padding-top: 0; } .entry-gen.sent .name small { margin-top: 4px; }
