@@ -131,7 +131,7 @@ create table if not exists check_reviews (       -- a manager's answer to a line
   id          uuid primary key default gen_random_uuid(),
   key         text not null unique,                -- which line: kind | date | where | detail
   verdict     text not null check (verdict in ('normal', 'edit')),
-  note        text,                                -- why it is normal, in the manager's words
+  note        text,                                -- why it is normal, or what to correct, in the manager's words
   created_by  text default app_email(),
   created_at  timestamptz not null default now()
 );
