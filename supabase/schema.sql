@@ -131,10 +131,12 @@ create table if not exists check_reviews (       -- a manager's answer to a line
   id          uuid primary key default gen_random_uuid(),
   key         text not null unique,                -- which line: kind | date | where | detail
   verdict     text not null check (verdict in ('normal', 'edit')),
+  note        text,                                -- why it is normal, in the manager's words
   created_by  text default app_email(),
   created_at  timestamptz not null default now()
 );
 
+alter table check_reviews add column if not exists note text;
 alter table generator_readings add column if not exists tank_id uuid references entities(id);
 do $$ begin
   if not exists (select 1 from pg_constraint where conname = 'cycles_no_overlap') then
@@ -288,8 +290,8 @@ begin
   select id, date, tank_id, coalesce(created_by, 'import'), coalesce(created_at, now())
   from jsonb_populate_recordset(null::days_off, coalesce(p -> 'days_off', '[]'));
 
-  insert into check_reviews (id, key, verdict, created_by, created_at)
-  select id, key, verdict, coalesce(created_by, 'import'), coalesce(created_at, now())
+  insert into check_reviews (id, key, verdict, note, created_by, created_at)
+  select id, key, verdict, note, coalesce(created_by, 'import'), coalesce(created_at, now())
   from jsonb_populate_recordset(null::check_reviews, coalesce(p -> 'check_reviews', '[]'));
 
   n := jsonb_build_object('entities', (select count(*) from entities), 'cycles', (select count(*) from cycles),

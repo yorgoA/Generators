@@ -294,7 +294,7 @@ window.Calc = (function () {
       const seen = new Map((db.check_reviews || []).map((r) => [r.key, r]));
       const add = (sev, type, date, who, msg, tankId, extra) => {
         const key = [type, type === 'Service overdue' ? '' : date, who, extra || ''].join('|'), rv = seen.get(key);
-        out.push({ sev, type, date, who, msg, tankId, key, review: rv ? rv.verdict : null, reviewId: rv ? rv.id : null, reviewBy: rv ? rv.created_by : null });
+        out.push({ sev, type, date, who, msg, tankId, key, review: rv ? rv.verdict : null, reviewId: rv ? rv.id : null, reviewBy: rv ? rv.created_by : null, reviewNote: rv ? rv.note || null : null });
       };
       for (const r of rows) {
         const tk = r.tank && r.tank.id;

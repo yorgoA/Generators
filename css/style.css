@@ -198,6 +198,7 @@ ul.alerts li > span:first-child { min-width: 0; }
 /* A check a manager answered: "normal" lines are dimmed, the answer buttons stay together on one line. */
 tr.reviewed td:not(.act), li.reviewed > span:first-child { opacity: .55; }
 .rv { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; } td .rv { flex-wrap: nowrap; }
+.rvnote { font-style: italic; }
 .daychecks li { align-items: flex-start; } .daychecks li > span:first-child { flex: 1; }
 
 /* Daily: the monitors' phone view (daily/index.html, js/daily.js). One column, big numbers. */
