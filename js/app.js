@@ -36,9 +36,25 @@
     apps: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',
     out: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
     menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+    moon: '<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2.5 12H5M19 12h2.5M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/>',
     check: '<circle cx="12" cy="12" r="9"/><path d="m8 12.5 3 3 5-6"/>',
   };
   const ico = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[name]}</svg>`;
+  // Light or dark. The device decides until the person uses the switch of the menu; the choice
+  // is then kept in this browser (the same key is read at the top of index.html and daily/).
+  const THEME_KEY = 'generators_theme', root = document.documentElement;
+  const isDark = () => root.classList.contains('dark') || (!root.classList.contains('light') && matchMedia('(prefers-color-scheme: dark)').matches);
+  function switchTheme() {
+    const next = isDark() ? 'light' : 'dark';
+    root.classList.remove('light', 'dark'); root.classList.add(next);
+    try { localStorage.setItem(THEME_KEY, next); } catch (e) { /* private window: the choice lasts until the page is closed */ }
+  }
+  // Paper is white: a page printed from the dark screen is printed light.
+  let before = null;
+  window.addEventListener('beforeprint', () => { before = root.className; root.className = 'light'; });
+  window.addEventListener('afterprint', () => { if (before != null) root.className = before; before = null; });
+
   const NAV = [
     { id: 'dashboard', label: 'Dashboard', icon: 'home' }, { id: 'entry', label: 'Daily entry', icon: 'edit' },
     { id: 'deliveries', label: 'Deliveries', icon: 'truck' },
@@ -536,6 +552,7 @@
       <div class="who as-side-foot"><div class="as-who"><b title="${esc(S.me.email)}">${esc(S.me.name)}</b><span>${esc(S.me.role)}</span></div>
         ${isMon() ? `<a class="as-nav-link" href="daily/index.html">${ico('phone')}<span>Daily view</span></a>` : ''}
         ${portalHome ? `<a class="as-nav-link" href="${esc(portalHome)}">${ico('apps')}<span>All apps</span></a>` : ''}
+        <button class="as-nav-link" type="button" data-theme>${ico(isDark() ? 'sun' : 'moon')}<span>${isDark() ? 'Light mode' : 'Dark mode'}</span></button>
         ${S.me.demo ? `<select data-demo-role aria-label="Demo access level">${opts([['manager', 'View as manager'], ['monitor', 'View as monitor'], ['employee', 'View as employee']], S.me.role)}</select>` : `<button class="as-nav-link" data-act="sign-out">${ico('out')}<span>Sign out</span></button>`}</div>
     </nav><main>${S.me.demo ? '<div class="demo-bar"><b>Demo mode.</b> Data stays in this browser only. Switch between employee and manager in the menu. Connect the database (README) to go live.</div>' : ''}${up ? `<a class="back noprint" href="#${up.id}">‹ ${up.label}</a>` : ''}${V[r]()}</main></div>`;
     document.querySelectorAll('[data-prev]').forEach(updateDiff);
@@ -580,6 +597,7 @@
   document.addEventListener('click', (ev) => {
     // Phone: the button of the top bar opens the menu; the veil, or picking a page, closes it.
     if (ev.target.closest('[data-menu]')) { document.body.classList.toggle('as-menu-open'); return; }
+    if (ev.target.closest('[data-theme]')) { switchTheme(); render(); return; }
     if (ev.target.closest('.as-side a')) document.body.classList.remove('as-menu-open');
     // A dashboard card opens its page, unless a link or a button inside it was the target.
     const go = ev.target.closest('[data-go]');

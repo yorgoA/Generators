@@ -121,7 +121,7 @@
         <p class="small muted">Diesel is counted from one tank level to the next: a day with no level shows with the next one entered.</p>
       </section>
 
-      <footer><a href="${HOME}#dashboard">Full site</a>${portal ? `<a href="${esc(portal.url)}/">All apps</a>` : ''}${me.demo ? '' : '<button id="so">Sign out</button>'}</footer>
+      <footer><a href="${HOME}#dashboard">Full site</a>${portal ? `<a href="${esc(portal.url)}/">All apps</a>` : ''}<button id="th">${document.documentElement.classList.contains('dark') || (!document.documentElement.classList.contains('light') && matchMedia('(prefers-color-scheme: dark)').matches) ? 'Light mode' : 'Dark mode'}</button>${me.demo ? '' : '<button id="so">Sign out</button>'}</footer>
     </div>`;
   }
 
@@ -132,6 +132,13 @@
     try {
       $('#app').innerHTML = view(await Store.loadAll());
       $('#rf').onclick = load;
+      // Light or dark: the same switch, and the same saved choice, as the menu of the full site.
+      const th = $('#th'); if (th) th.onclick = () => {
+        const r = document.documentElement, dark = r.classList.contains('dark') || (!r.classList.contains('light') && matchMedia('(prefers-color-scheme: dark)').matches), next = dark ? 'light' : 'dark';
+        r.classList.remove('light', 'dark'); r.classList.add(next);
+        try { localStorage.setItem('generators_theme', next); } catch (e) { /* private window */ }
+        th.textContent = next === 'dark' ? 'Light mode' : 'Dark mode';
+      };
       const so = $('#so'); if (so) so.onclick = async () => { await Store.signOut(); location.replace(HOME); };
     } catch (e) {
       const er = $('#rferr');

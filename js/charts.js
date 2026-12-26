@@ -1,7 +1,8 @@
 // Small dependency-free SVG charts.
 window.Charts = (function () {
   const W = 640, PAD_L = 46, PAD_R = 10, PAD_T = 10, PAD_B = 22;
-  const COLORS = ['#d97706', '#0f766e', '#6d28d9', '#be123c', '#1d4ed8'];
+  // The colours come from css/style.css (--c1 … --c5), so they follow light and dark.
+  const COLORS = ['var(--c1)', 'var(--c2)', 'var(--c3)', 'var(--c4)', 'var(--c5)'];
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const short = (n) => (Math.abs(n) >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : Math.abs(n) >= 1e4 ? Math.round(n / 1e3) + 'k' : Math.abs(n) >= 100 ? String(Math.round(n)) : String(+n.toFixed(2)));
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -17,7 +18,7 @@ window.Charts = (function () {
     let g = '';
     for (let i = 0; i <= 4; i++) {
       const v = min + ((max - min) * i) / 4, y = py(v);
-      g += `<line x1="${PAD_L}" x2="${W - PAD_R}" y1="${y}" y2="${y}" stroke="#e7e3da"/><text x="${PAD_L - 6}" y="${y + 4}" text-anchor="end">${short(v)}</text>`;
+      g += `<line x1="${PAD_L}" x2="${W - PAD_R}" y1="${y}" y2="${y}" class="grid"/><text x="${PAD_L - 6}" y="${y + 4}" text-anchor="end">${short(v)}</text>`;
     }
     return { py, g: g + (unit ? `<text x="4" y="10" class="u">${esc(unit)}</text>` : '') };
   }
@@ -33,7 +34,7 @@ window.Charts = (function () {
     const { py, g } = frame(h, max, o.unit, o.min || 0);
     const px = (i) => PAD_L + (i * (W - PAD_L - PAD_R)) / (xs.length - 1);
     const idx = new Map(xs.map((x, i) => [x, i]));
-    let body = o.band ? `<rect x="${PAD_L}" width="${W - PAD_L - PAD_R}" y="${py(Math.min(o.band[1], max))}" height="${py(o.band[0]) - py(Math.min(o.band[1], max))}" fill="#15803d" opacity=".09"/>` : '';
+    let body = o.band ? `<rect x="${PAD_L}" width="${W - PAD_L - PAD_R}" y="${py(Math.min(o.band[1], max))}" height="${py(o.band[0]) - py(Math.min(o.band[1], max))}" fill="var(--ok)" opacity=".09"/>` : '';
     series.forEach((s, si) => {
       const col = s.color || COLORS[si % 5];
       let d = '', pen = false, dots = '';
