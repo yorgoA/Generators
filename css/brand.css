@@ -259,7 +259,7 @@
   align-items: center;
   gap: 0.65rem;
   width: 100%;
-  min-height: 2.4rem;
+  min-height: 2.7rem;
   padding: 0.5rem 0.6rem;
   background: transparent;
   border: 0;
@@ -373,6 +373,11 @@
   border-color: var(--as-nav-line);
 }
 
+.as-menu-button svg {
+  width: 1.3rem;
+  height: 1.3rem;
+}
+
 /* Phone: the menu is closed and slides in from the left when the button of the top bar is
    pressed. The app puts class "as-menu-open" on <body> while it is open, and the menu carries
    class "as-drawer". The dark veil behind it (as-scrim) closes it. */
@@ -423,6 +428,17 @@
 @media (min-width: 901px) {
   .as-topbar {
     display: none;
+  }
+
+  /* With a mouse the lines can be closer together than under a thumb. */
+  .as-nav-link {
+    min-height: 2.2rem;
+    padding-top: 0.4rem;
+    padding-bottom: 0.4rem;
+  }
+
+  .as-nav-group {
+    margin-top: 0.75rem;
   }
 }
 

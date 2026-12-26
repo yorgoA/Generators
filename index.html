@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-app="generators" class="light">
+<html lang="en" data-app="generators">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,6 +10,8 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <!-- Light or dark: the choice made with the switch of the menu, else the device decides. -->
+  <script>try{var t=localStorage.getItem('generators_theme');if(t==='light'||t==='dark')document.documentElement.className=t}catch(e){}</script>
   <link rel="stylesheet" href="css/brand.css">
   <link rel="stylesheet" href="css/style.css">
 </head>
