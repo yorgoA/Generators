@@ -194,7 +194,11 @@ ul.alerts li > span:first-child { min-width: 0; }
 .look-only [data-act^="add-"], .look-only [data-act^="del-"], .look-only [data-act^="edit-"],
 .look-only [data-act="save-entry"], .look-only [data-act="flag"], .look-only [data-act="resolve-flag"],
 .look-only [data-act="stock-check"], .look-only [data-act="close-cycle"], .look-only [data-act="do-import"],
-.look-only [data-act="reset-demo"], .look-only [data-import] { display: none !important; }
+.look-only [data-act="reset-demo"], .look-only [data-act^="check-"], .look-only [data-import] { display: none !important; }
+/* A check a manager answered: "normal" lines are dimmed, the answer buttons stay together on one line. */
+tr.reviewed td:not(.act), li.reviewed > span:first-child { opacity: .55; }
+.rv { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; } td .rv { flex-wrap: nowrap; }
+.daychecks li { align-items: flex-start; } .daychecks li > span:first-child { flex: 1; }
 
 /* Daily: the monitors' phone view (daily/index.html, js/daily.js). One column, big numbers. */
 .daily { max-width: 460px; margin: 0 auto; padding: max(18px, env(safe-area-inset-top)) 14px 40px; display: grid; gap: 14px; }

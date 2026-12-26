@@ -127,6 +127,14 @@ create table if not exists days_off (            -- a day when no reading was ta
   unique (date, tank_id)
 );
 
+create table if not exists check_reviews (       -- a manager's answer to a line of the Checks page
+  id          uuid primary key default gen_random_uuid(),
+  key         text not null unique,                -- which line: kind | date | where | detail
+  verdict     text not null check (verdict in ('normal', 'edit')),
+  created_by  text default app_email(),
+  created_at  timestamptz not null default now()
+);
+
 alter table generator_readings add column if not exists tank_id uuid references entities(id);
 do $$ begin
   if not exists (select 1 from pg_constraint where conname = 'cycles_no_overlap') then
@@ -182,7 +190,7 @@ end $$;
 do $$
 declare t text;
 begin
-  foreach t in array array['tank_readings','generator_readings','deliveries','services','flags','days_off'] loop
+  foreach t in array array['tank_readings','generator_readings','deliveries','services','flags','days_off','check_reviews'] loop
     execute format('drop trigger if exists stamp on %I', t);
     execute format('create trigger stamp before insert on %I for each row execute function stamp_author()', t);
   end loop;
@@ -196,7 +204,7 @@ end $$;
 do $$
 declare t text;
 begin
-  foreach t in array array['profiles','entities','cycles','tank_readings','generator_readings','deliveries','services','flags','days_off'] loop
+  foreach t in array array['profiles','entities','cycles','tank_readings','generator_readings','deliveries','services','flags','days_off','check_reviews'] loop
     execute format('alter table %I enable row level security', t);
     execute format('drop policy if exists read_all on %I', t);
     execute format('drop policy if exists add_rows on %I', t);
@@ -212,7 +220,7 @@ begin
   foreach t in array array['tank_readings','generator_readings','deliveries','services','flags','days_off'] loop
     execute format('create policy add_rows on %I for insert to authenticated with check (app_role() in (''employee'',''manager''))', t);
   end loop;
-  foreach t in array array['profiles','entities','cycles'] loop
+  foreach t in array array['profiles','entities','cycles','check_reviews'] loop
     execute format('create policy add_rows on %I for insert to authenticated with check (app_role() = ''manager'')', t);
   end loop;
 end $$;
@@ -237,6 +245,7 @@ begin
     raise exception 'Only a manager can import data.' using errcode = '42501';
   end if;
   perform set_config('app.skip_audit', '1', true);
+  delete from check_reviews where true;
   delete from days_off where true;
   delete from flags where true;
   delete from services where true;
@@ -278,6 +287,10 @@ begin
   insert into days_off (id, date, tank_id, created_by, created_at)
   select id, date, tank_id, coalesce(created_by, 'import'), coalesce(created_at, now())
   from jsonb_populate_recordset(null::days_off, coalesce(p -> 'days_off', '[]'));
+
+  insert into check_reviews (id, key, verdict, created_by, created_at)
+  select id, key, verdict, coalesce(created_by, 'import'), coalesce(created_at, now())
+  from jsonb_populate_recordset(null::check_reviews, coalesce(p -> 'check_reviews', '[]'));
 
   n := jsonb_build_object('entities', (select count(*) from entities), 'cycles', (select count(*) from cycles),
     'generator_readings', (select count(*) from generator_readings), 'tank_readings', (select count(*) from tank_readings),

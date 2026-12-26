@@ -15,6 +15,7 @@ insert into deliveries (date,tank_id,liters,price_per_liter) values (current_dat
 insert into flags (message) values ('meter looks wrong') returning status;
 insert into days_off (date,tank_id,created_by) values (current_date - 1,'00000000-0000-0000-0000-000000000001','boss@x.com') returning 'day_off_by=' || created_by;
 \echo 'employee update / delete (expect UPDATE 0, DELETE 0):'
+insert into check_reviews (key,verdict) values ('Efficiency|2026-01-01|Gen A|','normal');
 delete from days_off;
 select 'days_off_after_employee_delete=' || count(*) from days_off;
 update generator_readings set hours_reading = 99;
@@ -60,6 +61,9 @@ delete from deliveries returning liters;
 insert into profiles values ('new@x.com','New','employee') returning email;
 update flags set status='resolved', resolved_by='boss@x.com' returning status;
 delete from days_off returning 'manager_removed_day_off=' || date;
+insert into check_reviews (key,verdict) values ('Efficiency|2026-01-01|Gen A|','normal') returning 'check_answer_by=' || created_by;
+update check_reviews set verdict='edit' returning 'check_answer_now=' || verdict;
+insert into check_reviews (key,verdict) values ('k2','maybe');
 select actor, action, table_name, old_data->>'hours_reading' as old_h, new_data->>'hours_reading' as new_h from audit_log order by id;
 
 \echo 'overlapping cycles (expect 1 error):'

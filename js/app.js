@@ -12,7 +12,7 @@
   const isMon = () => S.me && S.me.role === 'monitor';
   const seeAll = () => isMgr() || isMon();
   // What a monitor cannot do. These buttons are hidden for them (css: .look-only) and refused here.
-  const CHANGES = /^(add|del|edit)-|^(save-entry|flag|resolve-flag|stock-check|close-cycle|do-import|reset-demo)$/;
+  const CHANGES = /^(add|del|edit)-|^(save-entry|flag|resolve-flag|stock-check|close-cycle|do-import|reset-demo|check-normal|check-edit|check-undo)$/;
   const pill = (s) => (s ? `<span class="pill ${s.k}">${esc(s.t)}</span>` : '');
   const opts = (list, sel, blank) => (blank != null ? `<option value="">${esc(blank)}</option>` : '') + list.map(([v, l]) => `<option value="${esc(v)}"${v === sel ? ' selected' : ''}>${esc(l)}</option>`).join('');
 
@@ -168,6 +168,7 @@
     </div></div>
     ${full && X.entryStrip ? X.entryStrip() : ''}
     ${dayNote}
+    ${full && X.entryChecks ? X.entryChecks() : ''}
     <div class="card"><h2>Diesel tank</h2>
       ${tr && !editing ? `<div class="sent"><div><label>Tank level (litres)</label><b>${fmt(tr.diesel_level)}</b></div><div>${sent(tr)}</div></div>`
         : field('level', 'Tank level today (litres)', tr && tr.diesel_level, tr, prevT, prevT && prevT.diesel_level, 'L', 'tank')}
