@@ -508,7 +508,24 @@
     document.querySelectorAll('[data-prev]').forEach(updateDiff);
     if (X.afterRender) X.afterRender();
   }
-  async function refresh() { S.db = await Store.loadAll(); S.c = Calc.build(S.db); render(); }
+  let seen = ''; // the data as last shown, to tell when someone else changed something
+  async function refresh() { S.db = await Store.loadAll(); seen = JSON.stringify(S.db); S.c = Calc.build(S.db); render(); }
+  // What other people enter shows up without reloading the page: checked every minute and when coming back
+  // to the tab. The screen is only redrawn when something changed, and never while a form is open or a
+  // field is being filled (what is typed in Daily entry is kept anyway).
+  let checking = false;
+  async function autoRefresh() {
+    const idle = () => !document.hidden && !$('#dlg').open && !/^(INPUT|SELECT|TEXTAREA)$/.test((document.activeElement || {}).tagName || '');
+    if (!S.db || checking || !idle()) return;
+    checking = true;
+    try {
+      const db = await Store.loadAll(), now = JSON.stringify(db);
+      if (now === seen || !idle()) return;
+      const tw = $('main .tw'), left = tw ? tw.scrollLeft : 0;
+      S.db = db; seen = now; S.c = Calc.build(db); render();
+      if (left && $('main .tw')) $('main .tw').scrollLeft = left;
+    } catch (e) { /* no connection right now: the next check tries again */ } finally { checking = false; }
+  }
 
   function renderLogin(msg) {
     const to = Store.portalLogin();
@@ -563,7 +580,9 @@
       setInterval(Store.ping, 60000);
       document.addEventListener('visibilitychange', Store.ping);
       await refresh();
+      setInterval(autoRefresh, 60000);
+      document.addEventListener('visibilitychange', autoRefresh);
     } catch (e) { $('#app').innerHTML = `<p class="boot">Could not start: ${esc(e.message || e)}</p>`; }
   }
-  window.App = { S, V, A, X, NAV, parseNum, $, esc, fmt, usd, fdate, today, isMgr, isMon, seeAll, pill, opts, toast, openForm, del, find, refresh, render, boot };
+  window.App = { S, V, A, X, NAV, parseNum, $, esc, fmt, usd, fdate, today, isMgr, isMon, seeAll, pill, opts, toast, openForm, del, find, refresh, autoRefresh, render, boot };
 })();

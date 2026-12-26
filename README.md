@@ -14,6 +14,7 @@ Website replacing the "V2 - Generators Diesel/Kwh" Google Sheet: daily meter rea
 - **Stock**: reconciliation per cycle, and a **Close cycle** button (physical check + end date + opens the next cycle).
 - **Monthly report**: per site and per generator, cycle-by-cycle comparison with a chart, printable.
 - **Admin**: sites, generators, tank size and order level, cycles, users, Excel import, backup and restore, and a **change history** of every correction and deletion.
+- **Always up to date**: what someone else enters shows up by itself within a minute, on every screen, without reloading the page. Nothing is redrawn while a form is open or a field is being filled.
 - **On a phone**: open the site, then "Add to Home Screen": it behaves like an app. Added from the Daily view, the icon opens the Daily view.
 
 ## Access levels
