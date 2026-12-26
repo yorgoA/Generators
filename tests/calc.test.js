@@ -78,6 +78,12 @@ near('Report: fuel cost uses the delivery price', rep.sites.find((s) => s.tank.i
 const ch = c.checks('2026-03-04');
 is('Check: meter going down is listed', ch.some((x) => x.type === 'Meter went down' && x.who === 'Mrah Ghanem - 600'), true);
 is('Check: missing day (1 Mar) is listed', ch.some((x) => x.type === 'Missing day' && x.date === '2026-03-01' && x.who === 'Mrah Ghanem - Khezen'), true);
+const down = ch.find((x) => x.type === 'Meter went down' && x.who === 'Mrah Ghanem - 600');
+db.check_reviews = [{ id: 'rv1', key: down.key, verdict: 'normal', created_by: 'boss' }];
+const ch2 = Calc.build(db).checks('2026-03-04');
+is('Check answered "normal": still listed, marked', ch2.find((x) => x.key === down.key).review, 'normal');
+is('Check answered "normal": the other lines are untouched', ch2.filter((x) => x.review).length, 1);
+is('Check keys are unique', new Set(ch2.map((x) => x.key)).size, ch2.length);
 db.tank_readings.push({ id: 'x', date: '2026-03-04', tank_id: T1, diesel_level: 9500 });
 is('Check: level rising without delivery is listed', Calc.build(db).checks('2026-03-05').some((x) => x.type === 'Tank level rose'), true);
 const ts = c.tankStatus('2026-03-03').find((x) => x.tank.id === T1);

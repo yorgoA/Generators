@@ -68,11 +68,11 @@
       todo.push({ text: `${h.gen.name} · ${i.label}`, note: i.remaining < 0 ? `${fmt(-i.remaining)} h late` : `${fmt(i.remaining)} h left${i.dueDays != null ? `, about ${fmt(i.dueDays)} days` : ''}`, s: i.status });
     }
     const missed = {};
-    for (const i of checks) if (i.type === 'Missing day' && i.date >= addDays(t, -DAYS)) missed[i.who] = (missed[i.who] || 0) + 1;
+    for (const i of checks) if (i.type === 'Missing day' && i.review !== 'normal' && i.date >= addDays(t, -DAYS)) missed[i.who] = (missed[i.who] || 0) + 1;
     for (const [who, n] of Object.entries(missed)) todo.push({ text: who, note: `${n} day${n > 1 ? 's' : ''} not entered in the last ${DAYS}`, s: { k: 'warn', t: 'Missed' } });
     const flags = db.flags.filter((f) => f.status === 'open').length;
     if (flags) todo.push({ text: 'Problems reported by the team', note: '', s: { k: 'bad', t: String(flags) } });
-    const toFix = checks.filter((i) => i.sev === 'bad' && i.type !== 'Service overdue' && i.date >= addDays(t, -30)).length;
+    const toFix = checks.filter((i) => i.sev === 'bad' && i.review !== 'normal' && i.type !== 'Service overdue' && i.date >= addDays(t, -30)).length;
     if (toFix) todo.push({ text: 'Entries to fix', note: 'last 30 days', s: { k: 'bad', t: String(toFix) } });
     todo.sort((a, b) => (a.s.k === b.s.k ? 0 : a.s.k === 'bad' ? -1 : 1));
 

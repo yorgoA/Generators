@@ -11,7 +11,26 @@
     return memo.list;
   }
   const openFlags = () => S.db.flags.filter((f) => f.status === 'open').sort((a, b) => ((a.created_at || '') < (b.created_at || '') ? 1 : -1));
-  const recentBad = () => issues().filter((i) => i.sev === 'bad' && i.date >= addDays(today(), -30)).length + openFlags().length;
+  // What still asks for an answer: every line of the last 30 days that was not marked as normal. The number in the
+  // menu is the number of lines the Checks page opens on.
+  const pending = () => issues().filter((i) => i.review !== 'normal' && i.date >= addDays(today(), -30));
+  const recentBad = () => pending().length + openFlags().length;
+  // The manager's answer to a line, and the buttons to give it.
+  const answer = (i) => (i.review === 'normal' ? '<span class="pill ok">Normal</span>' : i.review === 'edit' ? '<span class="pill bad">Needs edit</span>' : '');
+  const answerBtns = (i) => (!isMgr() ? '' : `${i.review === 'normal' ? '' : `<button data-act="check-normal" data-id="${esc(i.key)}">Normal</button>`}${i.review === 'edit' ? '' : `<button data-act="check-edit" data-id="${esc(i.key)}">Needs edit</button>`}${i.review ? `<button class="ghost" data-act="check-undo" data-id="${esc(i.key)}">Undo</button>` : ''}`);
+  async function review(key, verdict) {
+    const i = issues().find((x) => x.key === key);
+    if (!i || !isMgr()) return;
+    try {
+      if (!verdict) await Store.remove('check_reviews', i.reviewId);
+      else if (i.reviewId) await Store.update('check_reviews', i.reviewId, { verdict });
+      else await Store.insert('check_reviews', { key, verdict });
+      await refresh(); toast(verdict === 'normal' ? 'Marked as normal' : verdict === 'edit' ? 'Marked as needing an edit' : 'Answer removed');
+    } catch (e) { await refresh(); toast(e.message, true); }
+  }
+  A['check-normal'] = (key) => review(key, 'normal');
+  A['check-edit'] = (key) => review(key, 'edit');
+  A['check-undo'] = (key) => review(key, null);
 
   NAV.splice(NAV.findIndex((n) => n.id === 'stock'), 0, { id: 'checks', label: 'Checks', mgr: true, icon: 'check', badge: () => { const n = recentBad(); return n ? `<span class="badge">${n}</span>` : ''; } });
 
@@ -42,7 +61,7 @@
     const lastDate = c.tankDays[0] && c.tankDays[0].date;
     const win = lastDate ? c.tankDays.filter((d) => d.date > addDays(lastDate, -30)) : [];
     const series = (f) => c.tanks.map((tk) => ({ name: tk.name, pts: win.filter((d) => d.tank.id === tk.id).map((d) => ({ x: d.date, y: f(d) })) })).filter((s) => s.pts.length);
-    const bad = seeAll() ? issues().filter((i) => i.date >= addDays(t, -30)) : [];
+    const bad = seeAll() ? pending() : [];
     const byType = {};
     for (const i of bad) byType[i.type] = (byType[i.type] || 0) + 1;
 
@@ -82,25 +101,27 @@
 
   // ---- Checks (manager) ---------------------------------------------------------
   V.checks = () => {
-    const f = S.f, t = today(), period = f.cperiod || '30';
+    const f = S.f, t = today(), period = f.cperiod || '30', state = f.cstate || 'open';
     let list = issues().filter((i) => period === 'all' || i.date >= addDays(t, -Number(period)));
+    list = list.filter((i) => (state === 'open' ? i.review !== 'normal' : state === 'new' ? !i.review : state === 'all' || i.review === state));
     const types = [...new Set(list.map((i) => i.type))].sort();
     if (f.ctype && !types.includes(f.ctype)) f.ctype = null;
     if (f.ctype) list = list.filter((i) => i.type === f.ctype);
     if (f.csev) list = list.filter((i) => i.sev === f.csev);
     const flags = openFlags(), shown = list.slice(0, 300);
     return `<div class="head"><h1>Checks</h1></div>
-    <p class="muted" style="margin-top:-8px">Everything that looks wrong or is missing, found automatically. Fix the entry (Readings → Edit, or the day in Daily entry) and the line disappears.</p>
+    <p class="muted" style="margin-top:-8px">Everything that looks wrong or is missing, found automatically. Fix the entry (Readings → Edit, or the day in Daily entry) and the line disappears. If a line is not a mistake, answer <b>Normal</b>: it leaves the list and stops counting. <b>Needs edit</b> keeps it here, marked, until the entry is corrected.</p>
     ${flags.length ? `<div class="card"><h2>Reported by the team</h2><ul class="alerts">${flags.map((x) => `<li><span><b>${esc((S.c.E.get(x.entity_id) || {}).name || 'General')}</b>${x.date ? ' · ' + fdate(x.date) : ''}<br>${esc(x.message)}<br><span class="small muted">by ${esc(x.created_by)}</span></span>
       <button data-act="resolve-flag" data-id="${x.id}">Mark as solved</button></li>`).join('')}</ul></div>` : ''}
     <div class="filters">
       <div><label>Period</label><select data-f="cperiod">${opts([['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days'], ['all', 'Everything']], period)}</select></div>
       <div><label>Kind</label><select data-f="ctype">${opts(types.map((x) => [x, x]), f.ctype, 'All kinds')}</select></div>
       <div><label>Severity</label><select data-f="csev">${opts([['bad', 'To fix'], ['warn', 'To look at']], f.csev, 'All')}</select></div>
+      <div><label>Answer</label><select data-f="cstate">${opts([['open', 'Still open'], ['new', 'Not answered yet'], ['edit', 'Needs edit'], ['normal', 'Marked as normal'], ['all', 'Everything']], state)}</select></div>
     </div>
     <div class="card"><div class="tw" style="border-top:0;margin-top:-16px"><table><thead><tr><th>Date</th><th>Severity</th><th>Kind</th><th>Where</th><th>What</th><th></th></tr></thead>
-      <tbody>${shown.map((i) => `<tr><td>${fdate(i.date)}</td><td><span class="pill ${i.sev}">${i.sev === 'bad' ? 'To fix' : 'To look at'}</span></td><td>${esc(i.type)}</td><td>${esc(i.who)}</td><td class="wrap">${esc(i.msg)}</td>
-        <td class="act">${i.tankId ? `<button class="ghost" data-act="open-day" data-id="${i.date}|${i.tankId}">Open day</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">No problem found for this filter.</td></tr>'}</tbody></table></div></div>
+      <tbody>${shown.map((i) => `<tr${i.review === 'normal' ? ' class="reviewed"' : ''}><td>${fdate(i.date)}</td><td>${answer(i) || `<span class="pill ${i.sev}">${i.sev === 'bad' ? 'To fix' : 'To look at'}</span>`}</td><td>${esc(i.type)}</td><td>${esc(i.who)}</td><td class="wrap">${esc(i.msg)}</td>
+        <td class="act"><span class="rv">${i.tankId ? `<button class="ghost" data-act="open-day" data-id="${i.date}|${i.tankId}">Open day</button>` : ''}${answerBtns(i)}</span></td></tr>`).join('') || '<tr><td colspan="6" class="empty">No problem found for this filter.</td></tr>'}</tbody></table></div></div>
     ${list.length > shown.length ? `<p class="muted small">Showing the first ${shown.length} of ${list.length}. Narrow the filter to see the rest.</p>` : ''}`;
   };
 
@@ -122,6 +143,13 @@
     }
     return `<div class="strip"><button data-act="day-step" data-id="-1" aria-label="Previous day">‹</button>${cells}<button data-act="day-step" data-id="1" aria-label="Next day"${st.date >= t ? ' disabled' : ''}>›</button></div>
       <div class="small muted" style="margin:-8px 0 14px"><span class="dot ok"></span> complete <span class="dot warn"></span> incomplete <span class="dot bad"></span> nothing entered <span class="dot off"></span> day off</div>`;
+  };
+  // The checks of the day on screen, with the same answers as on the Checks page.
+  X.entryChecks = () => {
+    const st = S.entry, list = issues().filter((i) => i.date === st.date && i.tankId === st.tank);
+    if (!list.length) return '';
+    return `<div class="card"><h2>Checks for this day</h2><ul class="alerts daychecks">${list.map((i) => `<li${i.review === 'normal' ? ' class="reviewed"' : ''}><span>${answer(i) || `<span class="pill ${i.sev}">${i.sev === 'bad' ? 'To fix' : 'To look at'}</span>`} <b>${esc(i.type)}</b> · ${esc(i.who)}<br><span class="small">${esc(i.msg)}</span></span><span class="rv">${answerBtns(i)}</span></li>`).join('')}</ul>
+      ${isMgr() ? '<p class="small muted" style="margin:8px 0 0">Normal: not a mistake, the line stops counting. Needs edit: it stays in Checks until the value is corrected with Edit below.</p>' : ''}</div>`;
   };
   A['pick-day'] = (d) => { S.entry.date = d; render(); };
   // A day when nobody took the readings: marked once for every site that has nothing that day, so it stops counting as missed.
@@ -201,11 +229,11 @@
   };
 
   // ---- Change history (Settings tab) ---------------------------------------------------
-  const TLABEL = { generator_readings: 'Reading', tank_readings: 'Tank level', deliveries: 'Delivery', services: 'Service', cycles: 'Cycle', entities: 'Site / generator', profiles: 'Access', flags: 'Problem report' };
+  const TLABEL = { generator_readings: 'Reading', tank_readings: 'Tank level', deliveries: 'Delivery', services: 'Service', cycles: 'Cycle', entities: 'Site / generator', profiles: 'Access', flags: 'Problem report', days_off: 'Day off', check_reviews: 'Check answer' };
   X.adminTab = (tab) => {
     if (tab !== 'audit') return null;
     const E = S.c.E, skip = new Set(['created_at', 'id']);
-    const name = (d) => (d ? [(E.get(d.generator_id) || E.get(d.tank_id) || {}).name || d.name || d.email || d.code, d.date && fdate(d.date)].filter(Boolean).join(' · ') : '');
+    const name = (d) => (d ? [(E.get(d.generator_id) || E.get(d.tank_id) || {}).name || d.name || d.email || d.code || (d.key && d.key.split('|').filter(Boolean).join(' · ')), d.date && fdate(d.date)].filter(Boolean).join(' · ') : '');
     const show = (v) => (v == null || v === '' ? 'empty' : String(v));
     const rows = [...S.db.audit_log].sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 300);
     return `<div class="card"><h2>Change history</h2><p class="small muted">Every correction and deletion is recorded automatically and cannot be edited. New entries are not listed here: each one already shows who entered it.</p>

@@ -289,14 +289,20 @@ window.Calc = (function () {
     // ---- Data checks: everything that looks wrong or is missing --------------------
     function checks(today) {
       const out = [];
-      const add = (sev, type, date, who, msg, tankId) => out.push({ sev, type, date, who, msg, tankId });
+      // A manager can say of a line "this is normal" (it then stops counting) or "needs edit" (it stays, marked).
+      // The answer is kept under the line's key: what, when, where. It never changes how a reading is counted.
+      const seen = new Map((db.check_reviews || []).map((r) => [r.key, r]));
+      const add = (sev, type, date, who, msg, tankId, extra) => {
+        const key = [type, type === 'Service overdue' ? '' : date, who, extra || ''].join('|'), rv = seen.get(key);
+        out.push({ sev, type, date, who, msg, tankId, key, review: rv ? rv.verdict : null, reviewId: rv ? rv.id : null, reviewBy: rv ? rv.created_by : null });
+      };
       for (const r of rows) {
         const tk = r.tank && r.tank.id;
         if (!r.cycle) add('bad', 'No cycle', r.date, r.gen.name, 'No cycle covers this date. Create or extend the cycle in Settings.', tk);
         for (const [o, name, val, unit] of [[r.oddH, 'Hours', r.hours, 'h'], [r.oddK, 'kWh', r.kwh, 'kWh']]) {
           if (!o) continue;
-          if (o.odd === 'down') add('bad', 'Meter went down', r.date, r.gen.name, `${name} meter reads ${val}, lower than the reading before. Typing mistake, or meter reset/replaced? This reading is not counted.`, tk);
-          else add('bad', 'Impossible jump', r.date, r.gen.name, `${name} meter went up by ${Math.round(o.delta).toLocaleString('en-US')} ${unit} in ${o.days} day(s): more than is possible. Typing mistake? This reading is not counted.${name === 'kWh' && r.kEstimated ? ` Its energy is estimated from the hours run (${r.workH.toFixed(1)} h at its usual ${Math.round(r.usualKw)} kW).` : ''}`, tk);
+          if (o.odd === 'down') add('bad', 'Meter went down', r.date, r.gen.name, `${name} meter reads ${val}, lower than the reading before. Typing mistake, or meter reset/replaced? This reading is not counted.`, tk, name);
+          else add('bad', 'Impossible jump', r.date, r.gen.name, `${name} meter went up by ${Math.round(o.delta).toLocaleString('en-US')} ${unit} in ${o.days} day(s): more than is possible. Typing mistake? This reading is not counted.${name === 'kWh' && r.kEstimated ? ` Its energy is estimated from the hours run (${r.workH.toFixed(1)} h at its usual ${Math.round(r.usualKw)} kW).` : ''}`, tk, name);
         }
         if (r.resetH || r.resetK) add('warn', 'Meter restarted', r.date, r.gen.name, `${r.resetH ? 'Hours' : 'kWh'} meter continues from a lower value: counted as a replaced or reset meter.`, tk);
         if (r.gapDays && r.workH > 24 * r.gapDays + 0.5) add('bad', 'Too many hours', r.date, r.gen.name, `${r.workH.toFixed(1)} working hours in ${r.gapDays} day(s): more than the time elapsed.`, tk);
@@ -311,11 +317,11 @@ window.Calc = (function () {
         if (d.consumed != null && d.consumed < 0) add('bad', 'Tank level rose', d.date, d.tank.name, `Level went up by ${Math.round(-d.consumed)} L more than the deliveries recorded. Missing delivery, or wrong level?`, d.tank.id);
         if (d.tank.capacity_l && d.level > d.tank.capacity_l) add('bad', 'Level above tank size', d.date, d.tank.name, `${d.level} L entered, but the tank holds ${d.tank.capacity_l} L.`, d.tank.id);
       }
-      for (const d of db.deliveries) if (!cycleFor(d.tank_id, d.date)) add('bad', 'No cycle', d.date, (E.get(d.tank_id) || {}).name, 'Delivery outside any cycle.', d.tank_id);
+      for (const d of db.deliveries) if (!cycleFor(d.tank_id, d.date)) add('bad', 'No cycle', d.date, (E.get(d.tank_id) || {}).name, 'Delivery outside any cycle.', d.tank_id, 'delivery');
       for (const d of db.deliveries) if (d.price_per_liter == null) add('warn', 'No price', d.date, (E.get(d.tank_id) || {}).name, `Delivery of ${d.liters} L has no price: it is left out of the average price.`, d.tank_id);
       for (let i = 0; i < cycles.length; i++) for (let j = i + 1; j < cycles.length; j++) {
         const a = cycles[i], b = cycles[j];
-        if (a.tank_id === b.tank_id && overlap(a, b)) add('bad', 'Cycles overlap', b.start_date, (E.get(a.tank_id) || {}).name, `Cycles ${a.code} and ${b.code} cover the same days: the days in common are counted in ${a.code} only. Fix the dates in Settings.`, a.tank_id);
+        if (a.tank_id === b.tank_id && overlap(a, b)) add('bad', 'Cycles overlap', b.start_date, (E.get(a.tank_id) || {}).name, `Cycles ${a.code} and ${b.code} cover the same days: the days in common are counted in ${a.code} only. Fix the dates in Settings.`, a.tank_id, `${a.code}/${b.code}`);
       }
       // days with nothing entered, over the last 30 days
       for (const t of tanks.filter((x) => x.active !== false)) {
@@ -324,8 +330,8 @@ window.Calc = (function () {
         if (!first) continue;
         for (let d = addDays(today, -30); d < today; d = addDays(d, 1)) if (d > first && !have.has(d) && !isOff(t.id, d)) add('warn', 'Missing day', d, t.name, 'No reading entered for this day.', t.id);
       }
-      for (const h of health()) for (const i of h.items) if (i.status.k === 'bad') add('bad', 'Service overdue', today, h.gen.name, `${i.label}: ${Math.round(-i.remaining)} h overdue.`, h.gen.linked_tank_id);
-      for (const c of cycles) if (c.status === 'Closed' && c.physical_check == null && c.end_date && c.end_date > addDays(today, -120)) add('warn', 'No physical check', c.end_date, (E.get(c.tank_id) || {}).name, `Cycle ${c.code} is closed without a physical stock check.`, c.tank_id);
+      for (const h of health()) for (const i of h.items) if (i.status.k === 'bad') add('bad', 'Service overdue', today, h.gen.name, `${i.label}: ${Math.round(-i.remaining)} h overdue.`, h.gen.linked_tank_id, i.label);
+      for (const c of cycles) if (c.status === 'Closed' && c.physical_check == null && c.end_date && c.end_date > addDays(today, -120)) add('warn', 'No physical check', c.end_date, (E.get(c.tank_id) || {}).name, `Cycle ${c.code} is closed without a physical stock check.`, c.tank_id, c.code);
       return out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
     }
 
