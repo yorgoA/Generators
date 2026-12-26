@@ -292,7 +292,7 @@ window.Calc = (function () {
       const add = (sev, type, date, who, msg, tankId) => out.push({ sev, type, date, who, msg, tankId });
       for (const r of rows) {
         const tk = r.tank && r.tank.id;
-        if (!r.cycle) add('bad', 'No cycle', r.date, r.gen.name, 'No cycle covers this date. Create or extend the cycle in Admin.', tk);
+        if (!r.cycle) add('bad', 'No cycle', r.date, r.gen.name, 'No cycle covers this date. Create or extend the cycle in Settings.', tk);
         for (const [o, name, val, unit] of [[r.oddH, 'Hours', r.hours, 'h'], [r.oddK, 'kWh', r.kwh, 'kWh']]) {
           if (!o) continue;
           if (o.odd === 'down') add('bad', 'Meter went down', r.date, r.gen.name, `${name} meter reads ${val}, lower than the reading before. Typing mistake, or meter reset/replaced? This reading is not counted.`, tk);
@@ -315,7 +315,7 @@ window.Calc = (function () {
       for (const d of db.deliveries) if (d.price_per_liter == null) add('warn', 'No price', d.date, (E.get(d.tank_id) || {}).name, `Delivery of ${d.liters} L has no price: it is left out of the average price.`, d.tank_id);
       for (let i = 0; i < cycles.length; i++) for (let j = i + 1; j < cycles.length; j++) {
         const a = cycles[i], b = cycles[j];
-        if (a.tank_id === b.tank_id && overlap(a, b)) add('bad', 'Cycles overlap', b.start_date, (E.get(a.tank_id) || {}).name, `Cycles ${a.code} and ${b.code} cover the same days: the days in common are counted in ${a.code} only. Fix the dates in Admin.`, a.tank_id);
+        if (a.tank_id === b.tank_id && overlap(a, b)) add('bad', 'Cycles overlap', b.start_date, (E.get(a.tank_id) || {}).name, `Cycles ${a.code} and ${b.code} cover the same days: the days in common are counted in ${a.code} only. Fix the dates in Settings.`, a.tank_id);
       }
       // days with nothing entered, over the last 30 days
       for (const t of tanks.filter((x) => x.active !== false)) {

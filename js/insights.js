@@ -13,7 +13,7 @@
   const openFlags = () => S.db.flags.filter((f) => f.status === 'open').sort((a, b) => ((a.created_at || '') < (b.created_at || '') ? 1 : -1));
   const recentBad = () => issues().filter((i) => i.sev === 'bad' && i.date >= addDays(today(), -30)).length + openFlags().length;
 
-  NAV.splice(NAV.findIndex((n) => n.id === 'stock'), 0, { id: 'checks', label: 'Checks', mgr: true, badge: () => { const n = recentBad(); return n ? `<span class="badge">${n}</span>` : ''; } });
+  NAV.splice(NAV.findIndex((n) => n.id === 'stock'), 0, { id: 'checks', label: 'Checks', mgr: true, icon: 'check', badge: () => { const n = recentBad(); return n ? `<span class="badge">${n}</span>` : ''; } });
 
   // ---- Dashboard ---------------------------------------------------------------
   V.dashboard = () => {
@@ -22,13 +22,16 @@
     const code = cur ? cur.code : c.codes[0];
     const rep = code ? c.report(code) : null;
     const tanks = c.tankStatus(t);
-    const alerts = c.health().flatMap((h) => h.items.filter((i) => i.status.k !== 'ok').map((i) => ({ h, i })))
-      .sort((a, b) => (a.i.remaining == null ? 1e9 : a.i.remaining) - (b.i.remaining == null ? 1e9 : b.i.remaining));
+    const health = c.health(), parts = health.flatMap((h) => h.items.map((i) => ({ h, i })));
+    const count = (k) => parts.filter((x) => x.i.status.k === k).length;
+    const next = parts.filter((x) => x.i.remaining != null && x.i.remaining >= 0).sort((x, y) => x.i.remaining - y.i.remaining)[0];
+    const left = (i) => (i.remaining == null ? 'No service yet' : i.remaining < 0 ? `${fmt(-i.remaining)} h late` : `${fmt(i.remaining)} h left`);
     const todo = c.tanks.filter((tk) => tk.active !== false).map((tk) => {
-      const gens = c.gens.filter((g) => g.linked_tank_id === tk.id && g.active !== false);
-      const done = gens.filter((g) => S.db.generator_readings.some((r) => r.date === t && r.generator_id === g.id)).length;
-      return { tk, done, total: gens.length };
+      const gens = c.gens.filter((g) => g.linked_tank_id === tk.id && g.active !== false).map((g) => ({ g, r: S.db.generator_readings.find((r) => r.date === t && r.generator_id === g.id) }));
+      return { tk, gens, done: gens.filter((x) => x.r).length, total: gens.length, level: S.db.tank_readings.find((r) => r.date === t && r.tank_id === tk.id) };
     });
+    const dels = [...S.db.deliveries].sort((x, y) => (x.date < y.date ? 1 : x.date > y.date ? -1 : 0));
+    const open = (id, label) => `<a class="open noprint" href="#${id}">${label} ›</a>`;
     const lastDate = c.tankDays[0] && c.tankDays[0].date;
     const win = lastDate ? c.tankDays.filter((d) => d.date > addDays(lastDate, -30)) : [];
     const series = (f) => c.tanks.map((tk) => ({ name: tk.name, pts: win.filter((d) => d.tank.id === tk.id).map((d) => ({ x: d.date, y: f(d) })) })).filter((s) => s.pts.length);
@@ -42,20 +45,26 @@
       <div class="kpi"><span>Diesel consumed</span><b>${fmt(rep.tot.consumed)}</b><em>litres · ${fmt(rep.tot.delivered)} L delivered</em></div>
       <div class="kpi"><span>Efficiency</span><b>${fmt(rep.tot.eff, 2)}</b><em>kWh per litre ${pill(Calc.effStatus(rep.tot.eff))}</em></div>
       <div class="kpi"><span>Fuel cost</span><b>${usd(rep.tot.cost)}</b><em>${rep.tot.kwh > 0 && rep.tot.cost != null ? '$' + fmt(rep.tot.cost / rep.tot.kwh, 3) + ' per kWh' : rep.tot.cost == null ? 'no delivery price yet' : ''}</em></div></div>`
-      : `<div class="card empty">No cycle yet. ${isMgr() ? 'Create one in Admin, or import your Excel file there.' : ''}</div>`}
+      : `<div class="card empty">No cycle yet. ${isMgr() ? 'Create one in Settings, or import your Excel file there.' : ''}</div>`}
     <div class="cols" style="margin-bottom:16px">${tanks.map((x) => `<div class="card" style="margin:0">
       <div class="rowsb"><h2 style="margin:0">${esc(x.tank.name)}</h2>${pill(x.status)}</div>
       ${x.level == null ? '<p class="muted">No tank level entered yet.</p>' : `<div class="big">${x.estimated ? '≈ ' : ''}${fmt(x.level)} <small>litres${x.capacity ? ' of ' + fmt(x.capacity) : ''}</small></div>
       ${x.pct != null ? `<div class="bar tall"><i class="${x.status.k}" style="width:${x.pct}%"></i>${x.reorder && x.capacity ? `<u style="left:${Math.min(100, (x.reorder / x.capacity) * 100)}%" title="Order level"></u>` : ''}</div>` : ''}
-      <div class="small muted">${x.perDay ? `About ${fmt(x.perDay)} L per day lately · <b>${fmt(x.daysLeft, 1)} days left</b> (empty around ${fdate(x.emptyOn)})` : 'Not enough history for a forecast'} · ${x.estimated ? `estimated from ${fmt(x.measured)} L measured on ${fdate(x.lastDate)}${x.elapsed ? ` (${x.elapsed} day${x.elapsed > 1 ? 's' : ''} ago)` : ''}${x.pending ? `, plus ${fmt(x.pending)} L delivered since` : ''}` : `measured ${fdate(x.lastDate)}`}${!x.capacity && isMgr() ? ' · set the tank size in Admin for a gauge' : ''}</div>`}</div>`).join('')}</div>
+      <div class="small muted">${x.perDay ? `About ${fmt(x.perDay)} L per day lately · <b>${fmt(x.daysLeft, 1)} days left</b> (empty around ${fdate(x.emptyOn)})` : 'Not enough history for a forecast'} · ${x.estimated ? `estimated from ${fmt(x.measured)} L measured on ${fdate(x.lastDate)}${x.elapsed ? ` (${x.elapsed} day${x.elapsed > 1 ? 's' : ''} ago)` : ''}${x.pending ? `, plus ${fmt(x.pending)} L delivered since` : ''}` : `measured ${fdate(x.lastDate)}`}${!x.capacity && isMgr() ? ' · set the tank size in Settings for a gauge' : ''}</div>`}</div>`).join('')}</div>
+    <div class="card go" data-go="health"><div class="rowsb"><h2 style="margin:0">Maintenance</h2>${open('health', 'Open Health')}</div>
+      <p class="small muted" style="margin:4px 0 0">${!parts.length ? 'No generator yet.' : [count('bad') && `<b style="color:var(--bad)">${count('bad')} late</b>`, count('warn') && `<b style="color:var(--warn)">${count('warn')} due soon</b>`, count('missing') && `${count('missing')} with no service yet`].filter(Boolean).join(' · ') || 'Everything is up to date.'}${next ? ` · Next: ${esc(next.h.gen.name)}, ${next.i.label} in ${fmt(next.i.remaining)} h${next.i.dueDays != null ? ` (about ${fmt(next.i.dueDays)} days)` : ''}` : ''}</p>
+      <div class="maint">${health.map((h) => `<div class="m-gen"><div class="rowsb"><b>${esc(h.gen.name)}</b>${pill(h.overall)}</div>
+        ${h.items.map((i) => `<div class="m-it"><span>${i.label}</span><div class="bar"><i class="${i.status.k}" style="width:${i.status.k === 'bad' ? 100 : i.remaining == null || !i.interval ? 0 : Math.max(0, Math.min(100, (i.remaining / i.interval) * 100))}%"></i></div><b class="${i.status.k}">${left(i)}</b></div>`).join('')}</div>`).join('')}</div></div>
     <div class="cols">
-      <div class="card"><h2>Today's readings</h2><ul class="alerts">${todo.map((x) => `<li><span>${esc(x.tk.name)}</span>
-        ${x.done >= x.total && x.total ? '<span class="pill ok">Done</span>' : `<a href="#entry" data-act="go-entry" data-id="${x.tk.id}"><span class="pill ${x.done ? 'warn' : 'missing'}">${x.done}/${x.total} entered · enter now</span></a>`}</li>`).join('') || '<li class="muted">No site yet.</li>'}</ul>
-        ${seeAll() ? `<h2 style="margin-top:16px">Data checks, last 30 days</h2><ul class="alerts">${Object.entries(byType).map(([k, n]) => `<li><span>${esc(k)}</span><span class="pill ${bad.find((i) => i.type === k).sev}">${n}</span></li>`).join('') || '<li class="muted">Nothing to check.</li>'}
-          ${openFlags().length ? `<li><span>Problems reported by the team</span><span class="pill bad">${openFlags().length}</span></li>` : ''}</ul><p style="margin:10px 0 0"><a href="#checks">Open Checks</a></p>` : ''}</div>
-      <div class="card"><h2>Maintenance</h2><ul class="alerts">${alerts.slice(0, 9).map(({ h, i }) => `<li><span>${esc(h.gen.name)} · ${i.label}</span>
-        <span>${i.remaining != null ? `<span class="muted small">${i.remaining < 0 ? fmt(-i.remaining) + ' h late' : fmt(i.remaining) + ' h' + (i.dueDays != null ? ', ~' + fmt(i.dueDays) + ' d' : '')}&nbsp;</span>` : ''}${pill(i.status)}</span></li>`).join('') || '<li class="muted">Everything is up to date.</li>'}</ul>
-        <p style="margin:10px 0 0"><a href="#health">Open Health</a></p></div>
+      <div class="card go" data-go="readings"><div class="rowsb"><h2 style="margin:0">Today's readings</h2>${open('readings', 'Open Readings')}</div><ul class="alerts">${todo.map((x) => `<li><span><b>${esc(x.tk.name)}</b>
+        <span class="small muted lines">Tank: ${x.level ? fmt(x.level.diesel_level) + ' L' : 'not entered'}${x.gens.map(({ g, r }) => `<br>${esc(g.name)}: ${r ? `${fmt(r.hours_reading, 2)} h · ${fmt(r.kwh_reading, 1)} kWh` : 'not entered'}`).join('')}</span></span>
+        ${x.done >= x.total && x.total && x.level ? '<span class="pill ok">Done</span>' : `<a href="#entry" data-act="go-entry" data-id="${x.tk.id}"><span class="pill ${x.done || x.level ? 'warn' : 'missing'}">${x.done}/${x.total} entered · enter now</span></a>`}</li>`).join('') || '<li class="muted">No site yet.</li>'}</ul></div>
+      <div class="card go" data-go="deliveries"><div class="rowsb"><h2 style="margin:0">Deliveries</h2>${open('deliveries', 'Open Deliveries')}</div>
+        <p class="small muted" style="margin:4px 0 0">${rep ? `${fmt(rep.tot.delivered)} L delivered in cycle ${esc(code)}` : ''}${dels[0] ? `${rep ? ' · ' : ''}last one ${fdate(dels[0].date)}` : ''}</p>
+        <ul class="alerts">${dels.slice(0, 4).map((d) => `<li><span>${fdate(d.date)} · ${esc((c.E.get(d.tank_id) || {}).name || '?')}</span><b class="num">${fmt(d.liters)} L</b></li>`).join('') || '<li class="muted">No delivery yet.</li>'}</ul>
+        <p style="margin:10px 0 0"><button data-act="add-delivery">+ Add delivery</button></p></div>
+      ${seeAll() ? `<div class="card go" data-go="checks"><div class="rowsb"><h2 style="margin:0">Data checks, last 30 days</h2>${open('checks', 'Open Checks')}</div><ul class="alerts">${Object.entries(byType).map(([k, n]) => `<li><span>${esc(k)}</span><span class="pill ${bad.find((i) => i.type === k).sev}">${n}</span></li>`).join('') || '<li class="muted">Nothing to check.</li>'}
+          ${openFlags().length ? `<li><span>Problems reported by the team</span><span class="pill bad">${openFlags().length}</span></li>` : ''}</ul></div>` : ''}
     </div>
     <div class="cols">
       <div class="card"><h2>Energy per day (kWh), last 30 days</h2>${Charts.line(series((d) => d.kwh), { title: 'kWh per day' })}</div>
@@ -185,7 +194,7 @@
       <p class="small muted">Percentages compare with the cycle before.</p></div>`;
   };
 
-  // ---- Change history (Admin tab) ---------------------------------------------------
+  // ---- Change history (Settings tab) ---------------------------------------------------
   const TLABEL = { generator_readings: 'Reading', tank_readings: 'Tank level', deliveries: 'Delivery', services: 'Service', cycles: 'Cycle', entities: 'Site / generator', profiles: 'Access', flags: 'Problem report' };
   X.adminTab = (tab) => {
     if (tab !== 'audit') return null;

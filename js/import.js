@@ -1,5 +1,5 @@
 // Reads the Google Sheet downloaded as Excel (.xlsx) and turns its tabs into
-// rows for the database. Nothing is saved here: see Admin > Import.
+// rows for the database. Nothing is saved here: see Settings > Import.
 window.Importer = (function () {
   const XLSX_URL = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
 
