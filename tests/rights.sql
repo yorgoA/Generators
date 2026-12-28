@@ -103,3 +103,20 @@ set role authenticated;
 select portal_account_remove((select id from sam));
 reset role;
 select 'left_after_remove=' || (select count(*) from profiles where email = 'sam@x.com') || '/' || (select count(*) from auth.users where email = 'sam@x.com');
+
+\echo '--- NOTIFICATIONS (phones registered from the portal)'
+set role authenticated;
+set request.jwt.claims = '{"email":"emp@x.com"}';
+select 'push_employee=' || push_allowed();
+select save_push_subscription('https://push.example/emp', 'k', 'a');
+set request.jwt.claims = '{"email":"nobody@x.com"}';
+select 'push_stranger=' || push_allowed();
+set request.jwt.claims = '{"email":"boss@x.com"}';
+select 'push_manager=' || push_allowed();
+select save_push_subscription('not-a-phone', 'k', 'a');
+select save_push_subscription('https://push.example/boss', 'k', 'a');
+select save_push_subscription('https://push.example/boss', 'k2', 'a2');
+select count(*) from push_subscriptions;
+select count(*) from alerts_sent;
+reset role;
+select 'phones=' || count(*) || '/' || min(email) || '/' || min(p256dh) from push_subscriptions;

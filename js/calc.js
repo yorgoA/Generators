@@ -2,6 +2,8 @@
 // Pure functions: raw tables in, computed rows out.
 window.Calc = (function () {
   const IDLE_RATE = 15; // litres per hour for a generator running with no load
+  const ALERT_SERVICE_H = 24; // a phone notification when a service is this close, in hours of running
+  const ALERT_DIESEL_L = 1000; // and when a tank holds less than this
   const SERVICE_TYPES = [
     { type: 'Oil Change', key: 'oil', label: 'Oil', field: 'oil_interval_h' },
     { type: 'Marwaha Change', key: 'marwaha', label: 'Marwaha', field: 'marwaha_interval_h' },
@@ -335,12 +337,34 @@ window.Calc = (function () {
       return out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
     }
 
+    // ---- What is worth a notification on a phone (api/cron/alerts.js) -----------------
+    // A service is announced twice at most: when it is close, and once it is late. A service
+    // that was never entered in the service log has no countdown, so it says nothing until
+    // one is entered. Each line has a `key` that stays the same from day to day.
+    function alerts(today) {
+      const out = [], n = (v) => Math.round(v).toLocaleString('en-US');
+      for (const h of health()) for (const i of h.items) {
+        if (i.status.k === 'missing' || !(i.interval > 0)) continue;
+        const key = `service|${h.gen.id}|${i.key}|`;
+        if (i.remaining < 0) out.push({ key: key + 'overdue', page: 'health', title: `${i.type} overdue`, body: `${h.gen.name}: ${n(Math.max(1, -i.remaining))} h past the ${n(i.interval)} h interval.` });
+        else if (i.remaining <= ALERT_SERVICE_H) {
+          const days = i.dueDays == null ? '' : i.dueDays < 1.5 ? ' (about 1 day)' : ` (about ${Math.round(i.dueDays)} days)`;
+          out.push({ key: key + 'soon', page: 'health', title: `${i.type} due`, body: `${h.gen.name}: ${n(i.remaining)} h of running left${days}.` });
+        }
+      }
+      for (const t of tankStatus(today)) {
+        if (t.level == null || t.level >= ALERT_DIESEL_L) continue;
+        out.push({ key: `tank|${t.tank.id}|low`, page: 'dashboard', title: 'Diesel low', body: `${t.tank.name}: ${t.estimated ? 'about ' : ''}${n(t.level)} L left, under ${n(ALERT_DIESEL_L)} L.` });
+      }
+      return out;
+    }
+
     // ---- One line per cycle, to compare months ---------------------------------------
     function cycleCompare() {
       return codes.map((code) => { const r = report(code); return { code, ...r.tot, costPerKwh: r.tot.kwh > 0 && r.tot.cost != null ? r.tot.cost / r.tot.kwh : null, start: r.sites.map((s) => s.cycle.start_date).sort()[0] }; });
     }
 
-    return { E, tanks, gens, cycles, codes, cycleFor, isOff, rows, tankDays, stock, health, report, tankStatus, checks, cycleCompare };
+    return { E, tanks, gens, cycles, codes, cycleFor, isOff, rows, tankDays, stock, health, report, tankStatus, checks, cycleCompare, alerts };
   }
 
   return { build, effStatus, addDays, dayDiff, overlap, SERVICE_TYPES, IDLE_RATE };

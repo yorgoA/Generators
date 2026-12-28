@@ -217,5 +217,27 @@ R(d, '2026-03-09', 'A', 190, 190000); R(d, '2026-03-10', 'A', 200, 21000);
 x = Calc.build(d);
 is('Typing mistake: not estimated', !!x.rows.find((q) => q.date === '2026-03-09').kEstimated, false);
 near('Typing mistake: total stays the real 18000 (3000 to 21000)', kw(d, 'A'), 18000);
+
+// Notifications: a service close or late, a tank under 1,000 L. Nothing for a service never entered.
+{
+  const g = { id: 'G', name: 'Gen', category: 'generator', linked_tank_id: 'T', oil_interval_h: 300, marwaha_interval_h: 5000, sebabet_interval_h: 1000, active: true };
+  const base = (hours, level, services) => ({
+    entities: [{ id: 'T', name: 'Tank', category: 'tank', capacity_l: 10000 }, g], cycles: [{ id: 'c', tank_id: 'T', code: '5_26', start_date: '2026-05-01', end_date: null }],
+    tank_readings: [{ id: 'l1', date: '2026-05-01', tank_id: 'T', diesel_level: 5000 }, { id: 'l2', date: '2026-05-02', tank_id: 'T', diesel_level: level }],
+    generator_readings: [{ id: 'r1', date: '2026-05-01', generator_id: 'G', hours_reading: 1000, kwh_reading: 0 }, { id: 'r2', date: '2026-05-02', generator_id: 'G', hours_reading: hours, kwh_reading: 100 }],
+    deliveries: [], services, flags: [], days_off: [],
+  });
+  const oil = (at) => ({ id: 's' + at, date: '2026-05-01', generator_id: 'G', service_type: 'Oil Change', hours_at_service: at });
+  const keys = (d) => Calc.build(d).alerts('2026-05-02').map((a) => a.key).join(',');
+  is('Alerts: nothing in the service log, tank full: silent', keys(base(1020, 4800, [])), '');
+  is('Alerts: oil 100 h away: silent', keys(base(1020, 4800, [oil(820)])), '');
+  is('Alerts: oil 20 h away', keys(base(1020, 4800, [oil(740)])), 'service|G|oil|soon');
+  is('Alerts: oil 10 h late', keys(base(1020, 4800, [oil(710)])), 'service|G|oil|overdue');
+  is('Alerts: tank under 1,000 L', keys(base(1020, 900, [])), 'tank|T|low');
+  is('Alerts: tank at 1,000 L: silent', keys(base(1020, 1000, [])), '');
+  const a = Calc.build(base(1020, 900, [oil(740)])).alerts('2026-05-02');
+  is('Alerts: oil wording', a[0].title + ' / ' + a[0].body, 'Oil Change due / Gen: 20 h of running left (about 14 days).');
+  is('Alerts: tank wording', a[1].title + ' / ' + a[1].body, 'Diesel low / Tank: 900 L left, under 1,000 L.');
+}
 console.log(`\n${n - failed}/${n} passed`);
 process.exit(failed ? 1 : 0);

@@ -1,0 +1,11 @@
+{
+  "name": "generators",
+  "private": true,
+  "description": "The site itself has no build step. This file only lists what the server routes in api/ need.",
+  "scripts": {
+    "test": "node tests/calc.test.js && node tests/alerts.test.js"
+  },
+  "dependencies": {
+    "web-push": "^3.6.7"
+  }
+}
