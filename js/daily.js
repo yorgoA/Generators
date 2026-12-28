@@ -33,9 +33,9 @@
       const gens = c.gens.filter((g) => g.linked_tank_id === x.tank.id && g.active !== false);
       const done = gens.filter((g) => db.generator_readings.some((r) => r.date === t && r.generator_id === g.id)).length;
       const lvl = db.tank_readings.some((r) => r.date === t && r.tank_id === x.tank.id);
-      const entry = c.isOff(x.tank.id, t) ? { k: 'missing', t: 'Day off today' }
-        : gens.length && done >= gens.length && lvl ? { k: 'ok', t: 'Entered today' }
+      const entry = gens.length && done >= gens.length && lvl ? { k: 'ok', t: 'Entered today' }
         : done || lvl ? { k: 'warn', t: `Today: ${done}/${gens.length} generators${lvl ? '' : ', no tank level'}` }
+        : c.isOff(x.tank.id, t) ? { k: 'missing', t: 'Day off today' }
         : { k: 'missing', t: 'Not entered yet today' };
       return { ...x, entry };
     });
