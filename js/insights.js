@@ -125,15 +125,18 @@
     const gen = S.c.gens.find((g) => g.name === i.who);
     const gr = gen ? S.db.generator_readings.filter((r) => r.generator_id === gen.id) : [];
     const g = gr.find((r) => r.date === i.date), gp = gen && last(gr);
+    // A value set aside is compared with the last reading that was kept, which can be days back: that is the one to show.
+    const row = g && S.c.rows.find((r) => r.id === g.id);
+    const cmp = (odd, field) => (odd ? [num((Number(g[field]) - odd.delta).toFixed(2)), fdate(addDays(i.date, -odd.days))] : gp ? [num(gp[field]), fdate(gp.date)] : ['', '']);
     const tr = i.tankId ? S.db.tank_readings.filter((r) => r.tank_id === i.tankId) : [];
     const t = tr.find((r) => r.date === i.date), tp = last(tr);
     const del = S.db.deliveries.filter((d) => d.tank_id === i.tankId && d.date === i.date);
-    return [g ? num(g.hours_reading) : '', gp ? num(gp.hours_reading) : '', g ? num(g.kwh_reading) : '', gp ? num(gp.kwh_reading) : '', gp ? fdate(gp.date) : '',
+    return [g ? num(g.hours_reading) : '', ...cmp(row && row.oddH, 'hours_reading'), g ? num(g.kwh_reading) : '', ...cmp(row && row.oddK, 'kwh_reading'),
       t ? num(t.diesel_level) : '', tp ? num(tp.diesel_level) : '', tp ? fdate(tp.date) : '',
       del.length ? num(del.reduce((n, d) => n + Number(d.liters), 0)) : '', del.map((d) => (d.price_per_liter == null ? 'no price' : num(d.price_per_liter))).join(' / '),
       (g && g.created_by) || (t && t.created_by) || ''];
   }
-  const CHECK_COLS = ['Date', 'Severity', 'Kind', 'Where', 'What', 'Answer', 'Note', 'Hours meter entered', 'Hours meter, reading before', 'kWh meter entered', 'kWh meter, reading before', 'Date of the reading before',
+  const CHECK_COLS = ['Date', 'Severity', 'Kind', 'Where', 'What', 'Answer', 'Note', 'Hours meter entered', 'Hours meter it is compared with', 'Date of that hours reading', 'kWh meter entered', 'kWh meter it is compared with', 'Date of that kWh reading',
     'Tank level entered (L)', 'Tank level, reading before (L)', 'Date of the level before', 'Delivered that day (L)', 'Price per litre', 'Entered by', 'Fix'];
   const checkRows = () => checkList().list.map((i) => [fdate(i.date), i.sev === 'bad' ? 'To fix' : 'To look at', i.type, i.who || '', i.msg, LABEL[i.review] || '', i.reviewNote || '', ...entered(i), '']);
 
@@ -284,7 +287,7 @@
     const safe = (v) => (/^[=+\-@\t]/.test(v) ? "'" + v : v); // never let a cell run as a formula in Excel
     const lines = [];
     // Checks: every line of the filter (not only the 300 on screen), the values typed that day, and an empty Fix column to fill.
-    if (route === 'checks') [CHECK_COLS, ...checkRows()].forEach((r) => lines.push(r.map((v, n) => q(n > 6 && n < 18 && /^-?[\d.]+$/.test(v) ? v : safe(v))).join(',')));
+    if (route === 'checks') [CHECK_COLS, ...checkRows()].forEach((r) => lines.push(r.map((v, n) => q(n > 6 && n < 19 && /^-?[\d.]+$/.test(v) ? v : safe(v))).join(',')));
     else document.querySelectorAll('main table').forEach((tb, n, all) => {
       if (all.length > 1) { const h = tb.closest('.card') && tb.closest('.card').querySelector('h2'); lines.push('', q(h ? h.textContent : 'Table ' + (n + 1))); }
       tb.querySelectorAll('tr').forEach((tr) => {
