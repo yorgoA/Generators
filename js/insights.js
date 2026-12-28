@@ -107,14 +107,38 @@
   };
 
   // ---- Checks (manager) ---------------------------------------------------------
-  V.checks = () => {
-    const f = S.f, t = today(), period = f.cperiod || '30', state = f.cstate || 'open';
-    let list = issues().filter((i) => period === 'all' || i.date >= addDays(t, -Number(period)));
+  // The lines the filters of the page keep: the screen shows them, the export sends them all.
+  function checkList() {
+    const f = S.f, period = f.cperiod || '30', state = f.cstate || 'open';
+    let list = issues().filter((i) => period === 'all' || i.date >= addDays(today(), -Number(period)));
     list = list.filter((i) => (state === 'open' ? i.review !== 'normal' : state === 'new' ? !i.review : state === 'all' || i.review === state));
     const types = [...new Set(list.map((i) => i.type))].sort();
     if (f.ctype && !types.includes(f.ctype)) f.ctype = null;
     if (f.ctype) list = list.filter((i) => i.type === f.ctype);
     if (f.csev) list = list.filter((i) => i.sev === f.csev);
+    return { list, types, period, state };
+  }
+  // What was typed on the day of a line, next to the reading before it: what somebody needs to say what the right value is.
+  function entered(i) {
+    const num = (v) => (v == null ? '' : String(Number(v)));
+    const last = (rs) => rs.filter((r) => r.date < i.date).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+    const gen = S.c.gens.find((g) => g.name === i.who);
+    const gr = gen ? S.db.generator_readings.filter((r) => r.generator_id === gen.id) : [];
+    const g = gr.find((r) => r.date === i.date), gp = gen && last(gr);
+    const tr = i.tankId ? S.db.tank_readings.filter((r) => r.tank_id === i.tankId) : [];
+    const t = tr.find((r) => r.date === i.date), tp = last(tr);
+    const del = S.db.deliveries.filter((d) => d.tank_id === i.tankId && d.date === i.date);
+    return [g ? num(g.hours_reading) : '', gp ? num(gp.hours_reading) : '', g ? num(g.kwh_reading) : '', gp ? num(gp.kwh_reading) : '', gp ? fdate(gp.date) : '',
+      t ? num(t.diesel_level) : '', tp ? num(tp.diesel_level) : '', tp ? fdate(tp.date) : '',
+      del.length ? num(del.reduce((n, d) => n + Number(d.liters), 0)) : '', del.map((d) => (d.price_per_liter == null ? 'no price' : num(d.price_per_liter))).join(' / '),
+      (g && g.created_by) || (t && t.created_by) || ''];
+  }
+  const CHECK_COLS = ['Date', 'Severity', 'Kind', 'Where', 'What', 'Answer', 'Note', 'Hours meter entered', 'Hours meter, reading before', 'kWh meter entered', 'kWh meter, reading before', 'Date of the reading before',
+    'Tank level entered (L)', 'Tank level, reading before (L)', 'Date of the level before', 'Delivered that day (L)', 'Price per litre', 'Entered by', 'Fix'];
+  const checkRows = () => checkList().list.map((i) => [fdate(i.date), i.sev === 'bad' ? 'To fix' : 'To look at', i.type, i.who || '', i.msg, LABEL[i.review] || '', i.reviewNote || '', ...entered(i), '']);
+
+  V.checks = () => {
+    const f = S.f, { list, types, period, state } = checkList();
     const flags = openFlags(), shown = list.slice(0, 300);
     return `<div class="head"><h1>Checks</h1></div>
     <p class="muted" style="margin-top:-8px">Everything that looks wrong or is missing, found automatically. Fix the entry (Readings → Edit, or the day in Daily entry) and the line disappears. If a line is not a mistake, answer <b>Normal</b>: it leaves the list and stops counting. <b>Needs edit</b> keeps it here, marked, until the entry is corrected.</p>
@@ -257,12 +281,15 @@
     const route = location.hash.slice(1) || 'dashboard';
     if (route === 'readings') { S.f.limit = 1e9; render(); }
     const q = (v) => (/[",\n;]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v);
+    const safe = (v) => (/^[=+\-@\t]/.test(v) ? "'" + v : v); // never let a cell run as a formula in Excel
     const lines = [];
-    document.querySelectorAll('main table').forEach((tb, n, all) => {
+    // Checks: every line of the filter (not only the 300 on screen), the values typed that day, and an empty Fix column to fill.
+    if (route === 'checks') [CHECK_COLS, ...checkRows()].forEach((r) => lines.push(r.map((v, n) => q(n > 6 && n < 18 && /^-?[\d.]+$/.test(v) ? v : safe(v))).join(',')));
+    else document.querySelectorAll('main table').forEach((tb, n, all) => {
       if (all.length > 1) { const h = tb.closest('.card') && tb.closest('.card').querySelector('h2'); lines.push('', q(h ? h.textContent : 'Table ' + (n + 1))); }
       tb.querySelectorAll('tr').forEach((tr) => {
         const cells = [...tr.children].filter((td) => !td.classList.contains('act') && !(td.tagName === 'TH' && !td.textContent.trim() && td === tr.lastElementChild));
-        lines.push(cells.map((td) => { let v = td.textContent.replace(/\s+/g, ' ').trim(); if (td.classList.contains('num')) v = v.replace(/[$,≈]/g, '').replace(/ [+-]\d+%$/, '').replace(/^–$/, ''); else if (/^[=+\-@\t]/.test(v)) v = "'" + v; /* never let a cell run as a formula in Excel */ return q(v); }).join(','));
+        lines.push(cells.map((td) => { let v = td.textContent.replace(/\s+/g, ' ').trim(); if (td.classList.contains('num')) v = v.replace(/[$,≈]/g, '').replace(/ [+-]\d+%$/, '').replace(/^–$/, ''); else v = safe(v); return q(v); }).join(','));
       });
     });
     const a = document.createElement('a');
