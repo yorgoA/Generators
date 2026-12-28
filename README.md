@@ -107,16 +107,35 @@ The two limits are at the top of `js/calc.js` (`ALERT_SERVICE_H`, `ALERT_DIESEL_
 
 `vercel.json` sends a `Content-Security-Policy` header with every page. The browser then refuses any script that is not on its list, so a script slipped into a page cannot run or call out:
 
-- Scripts: this site's own files in `js/`, the Supabase library from `cdn.jsdelivr.net` (the exact packages `js/store.js` loads) and the Excel reader from `cdn.sheetjs.com` (`js/import.js`). Nothing else, and no script written inside a page: that is why `js/theme.js` and `js/boot.js` are files.
+- Scripts: this site's own files in `js/`, which include the Supabase library (`js/vendor/`, see "Supabase library files" below), and the Excel reader from `cdn.sheetjs.com` (`js/import.js`). Nothing else, and no script written inside a page: that is why `js/theme.js` and `js/boot.js` are files.
 - Network: this site and its Supabase project only.
 
 Keep it in step when one of these changes:
 
 - the Supabase address in `js/config.js` → the same address in `connect-src`;
-- the library addresses or versions in `js/store.js` or `js/import.js` → `script-src`. The Supabase library pulls in three small packages by exact version (`cookie`, `tslib`, `iceberg-js`): open the site with the browser console after a change, a blocked file is named there in red;
+- the address or version of the Excel reader in `js/import.js` → `script-src`. Open the site with the browser console after a change: a blocked file is named there in red;
 - a new `<script>` in a page must be a file (`<script src="...">`), and buttons get their action from the JS files, not from `onclick="..."` in the HTML.
 
 `vercel.json` also sends anyone who opens the old address (`generators-one.vercel.app`) to the same page on `generators.station-aoun.com`. The scheduler's own route (`/api/cron/*`) is left out.
+
+## Supabase library files
+
+The Supabase library is not fetched from a CDN: the site serves its own copy, two files in `js/vendor/`, loaded by `init()` in `js/store.js`. An update happens only when these files are replaced here.
+
+- `js/vendor/supabase-ssr.js`: used when the site is opened under the company domain (the login shared with the portal). It is `createBrowserClient` of `@supabase/ssr` 0.12.7, in one file with everything it needs: `@supabase/supabase-js` 2.116.0, `cookie` 1.1.1, `tslib` 2.8.1, `iceberg-js` 0.8.1.
+- `js/vendor/supabase.js`: used on any other address (this site's own login page). It is the browser file of `@supabase/supabase-js` 2.116.0, copied as it is.
+
+To refresh them, in an empty folder outside this one (needs Node). Change the version numbers as wanted, in the commands and in the comment line the fourth command writes at the top of the file, and keep the same `supabase-js` version in both files:
+
+```bash
+npm init -y
+npm install --ignore-scripts --save-exact @supabase/ssr@0.12.7 @supabase/supabase-js@2.116.0 cookie@1.1.1 iceberg-js@0.8.1 esbuild@0.28.1
+echo "export { createBrowserClient } from '@supabase/ssr';" > entry.mjs
+npx esbuild entry.mjs --bundle --format=esm --platform=browser --target=es2020 --minify '--banner:js=// @supabase/ssr 0.12.7 with @supabase/supabase-js 2.116.0 and cookie 1.1.1 (MIT licence), in one file. Made as README.md says, "Supabase library files".' --outfile=supabase-ssr.js
+cp node_modules/@supabase/supabase-js/dist/umd/supabase.js supabase.js
+```
+
+Copy the two files to `js/vendor/`, then update the numbers in this section and in the comment at the top of `js/store.js`. Before merging, open the site with the browser console in both ways (its own login page, and under the company domain).
 
 ## Tests
 
@@ -135,6 +154,7 @@ Creates a throwaway local Postgres, loads `supabase/schema.sql` and checks what 
 - `index.html`, `css/`, `js/` – the site (no build step).
 - `daily/index.html`, `js/daily.js`, `daily.webmanifest` – the Daily view (the phone view of managers and monitors).
 - `js/config.js` – database connection.
+- `js/vendor/` – the Supabase library, kept on the site (see "Supabase library files").
 - `vercel.json` – hosting settings: the notification schedule, the security headers and the redirect from the old address.
 - `api/cron/alerts.js`, `api/_lib/alerts.js` – the phone notifications (`npm install` once to run their test).
 - `supabase/schema.sql` – tables, access rights, change history.
