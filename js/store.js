@@ -6,6 +6,9 @@ window.Store = (function () {
   const cfg = window.APP_CONFIG || {};
   const live = !!(cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY);
   const DEMO_KEY = 'generators_demo_db_v2';
+  // The Supabase library is served by this site, from js/vendor/ next to this file, not by a CDN:
+  // @supabase/ssr 0.12.7 and @supabase/supabase-js 2.116.0. README.md, "Supabase library files".
+  const VENDOR = new URL('vendor/', document.currentScript.src).href;
   let sb = null;
 
   function uuid() {
@@ -108,11 +111,11 @@ window.Store = (function () {
     if (!live) return;
     const p = portal();
     if (p) { // session cookie shared with the portal, in the format the portal writes
-      const { createBrowserClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/ssr@0.12.7/+esm');
+      const { createBrowserClient } = await import(VENDOR + 'supabase-ssr.js');
       sb = createBrowserClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, { cookieOptions: { domain: p.domain } });
       return;
     }
-    await loadScript('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2');
+    await loadScript(VENDOR + 'supabase.js');
     sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
   }
 
