@@ -146,6 +146,7 @@
     const nothing = st.date < t && !enteredOn(st.tank, st.date);
     const wd = (d) => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' });
     const dayNote = off ? `<div class="card dayoff"><span><b>Day off.</b> Marked as a day with no reading${off.created_by ? ' by ' + esc(off.created_by) : ''}.</span>${isMgr() ? `<button data-act="del-day-off" data-id="${off.id}">Remove the day off</button>` : ''}</div>`
+      : nothing && Calc.isSunday(st.date) ? `<div class="card dayoff"><span><b>Day off.</b> Sunday: no reading is expected.</span></div>`
       : nothing && !isMon() ? `<div class="card dayoff"><span>Nothing is entered for <b>${fdate(st.date)}</b>. If nobody took the readings that day, mark it instead of leaving it empty.</span><button data-act="add-day-off" data-id="${st.date}">No reading taken this day</button></div>` : '';
     const locked = (existing) => isMon() || (!!existing && !isMgr());
     // What is already saved shows as submitted, not as fields again. A manager gets the fields back with Edit, to correct.
