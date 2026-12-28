@@ -103,6 +103,21 @@ Phones are turned on once, in the portal ("Turn on notifications"). To set it up
 
 The two limits are at the top of `js/calc.js` (`ALERT_SERVICE_H`, `ALERT_DIESEL_L`).
 
+## What the site may load (protection against injected scripts)
+
+`vercel.json` sends a `Content-Security-Policy` header with every page. The browser then refuses any script that is not on its list, so a script slipped into a page cannot run or call out:
+
+- Scripts: this site's own files in `js/`, the Supabase library from `cdn.jsdelivr.net` (the exact packages `js/store.js` loads) and the Excel reader from `cdn.sheetjs.com` (`js/import.js`). Nothing else, and no script written inside a page: that is why `js/theme.js` and `js/boot.js` are files.
+- Network: this site and its Supabase project only.
+
+Keep it in step when one of these changes:
+
+- the Supabase address in `js/config.js` → the same address in `connect-src`;
+- the library addresses or versions in `js/store.js` or `js/import.js` → `script-src`. The Supabase library pulls in three small packages by exact version (`cookie`, `tslib`, `iceberg-js`): open the site with the browser console after a change, a blocked file is named there in red;
+- a new `<script>` in a page must be a file (`<script src="...">`), and buttons get their action from the JS files, not from `onclick="..."` in the HTML.
+
+`vercel.json` also sends anyone who opens the old address (`generators-one.vercel.app`) to the same page on `generators.station-aoun.com`. The scheduler's own route (`/api/cron/*`) is left out.
+
 ## Tests
 
 ```bash
@@ -120,6 +135,7 @@ Creates a throwaway local Postgres, loads `supabase/schema.sql` and checks what 
 - `index.html`, `css/`, `js/` – the site (no build step).
 - `daily/index.html`, `js/daily.js`, `daily.webmanifest` – the Daily view (the phone view of managers and monitors).
 - `js/config.js` – database connection.
+- `vercel.json` – hosting settings: the notification schedule, the security headers and the redirect from the old address.
 - `api/cron/alerts.js`, `api/_lib/alerts.js` – the phone notifications (`npm install` once to run their test).
 - `supabase/schema.sql` – tables, access rights, change history.
 - `tests/` – automated checks.
