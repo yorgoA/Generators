@@ -129,3 +129,20 @@ select portal_kpi_viewer_set('kim@x.com', false);
 set request.jwt.claims = '{"email":"kim@x.com","sub":"00000000-0000-0000-0000-0000000000f3"}';
 select 'kpi_taken_away=' || portal_kpi_allowed();
 reset role;
+
+\echo '--- NOTIFICATIONS (phones registered from the portal)'
+set role authenticated;
+set request.jwt.claims = '{"email":"emp@x.com"}';
+select 'push_employee=' || push_allowed();
+select save_push_subscription('https://push.example/emp', 'k', 'a');
+set request.jwt.claims = '{"email":"nobody@x.com"}';
+select 'push_stranger=' || push_allowed();
+set request.jwt.claims = '{"email":"boss@x.com"}';
+select 'push_manager=' || push_allowed();
+select save_push_subscription('not-a-phone', 'k', 'a');
+select save_push_subscription('https://push.example/boss', 'k', 'a');
+select save_push_subscription('https://push.example/boss', 'k2', 'a2');
+select count(*) from push_subscriptions;
+select count(*) from alerts_sent;
+reset role;
+select 'phones=' || count(*) || '/' || min(email) || '/' || min(p256dh) from push_subscriptions;

@@ -5,3 +5,4 @@
 generators-backup-*.json
 data/
 .DS_Store
+node_modules/

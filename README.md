@@ -87,10 +87,25 @@ At this point the "sign-in link by email" already works. Sign in with the email 
 - **Import is all-or-nothing**: the file is checked first (dates, duplicates, overlapping cycles, negative values); if anything is wrong nothing is changed, and a backup of the current data is downloaded before replacing it.
 - Unchanged: idle generators count 15 L/h and the rest is split by kWh; efficiency thresholds (≥3.4 optimal, ≥3 low load, below: check system, >4.5 meter error); alerts under 30 h; cycle found from the date.
 
+## Notifications on a phone
+
+Managers and monitors get a notification when:
+- a service is within 24 h of running, and once more when it is late (oil, marwaha, sebabet);
+- a tank holds less than 1,000 L.
+
+A service with nothing in the service log sends nothing until one is entered. Each thing is said once; it can be said again after the service is done or the tank is filled. The site looks twice a day (05:00 and 14:00 UTC).
+
+Phones are turned on once, in the portal ("Turn on notifications"). To set it up:
+1. Run `supabase/schema.sql` again in Supabase (SQL Editor).
+2. In Vercel > this project > Settings > Environment Variables, add `SUPABASE_SECRET_KEY` (Supabase > Project Settings > API keys > secret key), `CRON_SECRET` (any long random text), and `NEXT_PUBLIC_VAPID_PUBLIC_KEY` + `VAPID_PRIVATE_KEY` with the same values as in the Station Mezout project.
+3. Redeploy.
+
+The two limits are at the top of `js/calc.js` (`ALERT_SERVICE_H`, `ALERT_DIESEL_L`).
+
 ## Tests
 
 ```bash
-node tests/calc.test.js
+npm test
 ```
 Checks the calculations against rows of the original sheet (27-28 Feb 2026) and the corrected cases.
 
@@ -104,5 +119,6 @@ Creates a throwaway local Postgres, loads `supabase/schema.sql` and checks what 
 - `index.html`, `css/`, `js/` – the site (no build step).
 - `daily/index.html`, `js/daily.js`, `daily.webmanifest` – the Daily view (the phone view of managers and monitors).
 - `js/config.js` – database connection.
+- `api/cron/alerts.js`, `api/_lib/alerts.js` – the phone notifications (`npm install` once to run their test).
 - `supabase/schema.sql` – tables, access rights, change history.
 - `tests/` – automated checks.

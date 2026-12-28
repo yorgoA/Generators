@@ -549,6 +549,85 @@ grant execute on function public.portal_kpi_allowed() to authenticated;
 grant execute on function public.portal_kpi_viewers_list() to authenticated;
 grant execute on function public.portal_kpi_viewer_set(text, boolean) to authenticated;
 
+-- ---- Notifications on a phone -------------------------------------------------
+-- A manager or a monitor turns notifications on once, in the portal: the portal then tells this
+-- app "this phone belongs to the person signed in" (save_push_subscription). Twice a day the
+-- site looks for something to say (api/cron/alerts.js): a service that is close or late, a tank
+-- under 1,000 L. Employees are refused.
+--
+--  * push_subscriptions: one line per phone.
+--  * alerts_sent: what was already said, so the same thing is not said every day. A line goes
+--    away when its problem is over (service done, tank filled), so it can be said again next time.
+-- Both are closed to every browser (row level security on, no rule): only the site's server
+-- reads and writes them, with the secret key. The two functions are the only way in.
+--
+-- Safe to run more than once.
+
+create table if not exists public.push_subscriptions (
+  endpoint   text primary key,
+  email      text not null,
+  p256dh     text not null,
+  auth       text not null,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.alerts_sent (
+  key     text primary key,
+  sent_at timestamptz not null default now()
+);
+
+alter table public.push_subscriptions enable row level security;
+alter table public.alerts_sent enable row level security;
+revoke all on public.push_subscriptions from public, anon, authenticated;
+revoke all on public.alerts_sent from public, anon, authenticated;
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    grant select, insert, update, delete on public.push_subscriptions, public.alerts_sent to service_role;
+    grant select on public.profiles, public.entities, public.cycles, public.tank_readings, public.generator_readings,
+      public.deliveries, public.services, public.days_off to service_role;
+  end if;
+end $$;
+
+-- Yes or no: so the portal knows whether to show its "Turn on notifications" button.
+create or replace function public.push_allowed()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(public.app_role() in ('manager', 'monitor'), false);
+$$;
+
+-- Always written for the person signed in, never for someone else.
+create or replace function public.save_push_subscription(p_endpoint text, p_p256dh text, p_auth text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not public.push_allowed() then
+    raise exception 'Notifications are not for this account.' using errcode = '42501';
+  end if;
+  if p_endpoint is null or p_endpoint !~ '^https://' or length(p_endpoint) > 2000
+     or coalesce(length(p_p256dh), 0) not between 1 and 300
+     or coalesce(length(p_auth), 0) not between 1 and 300 then
+    raise exception 'This is not a phone subscription.';
+  end if;
+  insert into public.push_subscriptions (endpoint, email, p256dh, auth)
+  values (p_endpoint, public.app_email(), p_p256dh, p_auth)
+  on conflict (endpoint) do update
+    set email = excluded.email, p256dh = excluded.p256dh, auth = excluded.auth;
+end;
+$$;
+
+revoke all on function public.push_allowed() from public, anon;
+revoke all on function public.save_push_subscription(text, text, text) from public, anon;
+grant execute on function public.push_allowed() to authenticated;
+grant execute on function public.save_push_subscription(text, text, text) to authenticated;
+
 -- First manager (you). Replace with your Google email, in lowercase.
 insert into profiles (email, full_name, role)
 values ('YOUR_EMAIL_HERE', 'Manager', 'manager')
