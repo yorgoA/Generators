@@ -114,7 +114,9 @@
         <div><span>Diesel used</span><b>${fmt(rep.tot.consumed)}</b><em>litres · ${fmt(rep.tot.delivered)} delivered</em></div>
         <div><span>Efficiency</span><b>${fmt(rep.tot.eff, 2)}</b><em>kWh per litre ${pill(Calc.effStatus(rep.tot.eff))}</em></div>
         <div><span>Fuel cost</span><b>${usd(rep.tot.cost)}</b><em>${rep.tot.cost == null ? 'no delivery price yet' : rep.tot.kwh > 0 ? '$' + fmt(rep.tot.cost / rep.tot.kwh, 3) + ' per kWh' : ''}</em></div>
-      </div></section>` : ''}
+      </div>${rep.sites.length > 1 ? `
+        <table class="bysite"><thead><tr><th>By site</th><th class="num">kWh</th><th class="num">Diesel (L)</th><th class="num">kWh/L</th></tr></thead>
+        <tbody>${rep.sites.map((s) => `<tr><td>${esc(s.tank.name)}</td><td class="num">${fmt(s.kwh)}</td><td class="num">${fmt(s.consumed)}</td><td class="num">${fmt(s.eff, 2)}</td></tr>`).join('')}</tbody></table>` : ''}</section>` : ''}
 
       <section class="card"><h2>Last ${DAYS} days</h2>
         <table><thead><tr><th>Day</th><th class="num">kWh</th><th class="num">Diesel (L)</th><th class="num">kWh/L</th></tr></thead>
