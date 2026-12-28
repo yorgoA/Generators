@@ -1,6 +1,6 @@
 // Dashboard, data checks, problem reports, cycle closing, change history, exports.
 (function () {
-  const { S, V, A, X, NAV, $, esc, fmt, usd, fdate, today, isMgr, seeAll, pill, opts, toast, openForm, refresh, render } = App;
+  const { S, V, A, X, NAV, $, esc, fmt, usd, fdate, today, isMgr, pill, opts, toast, openForm, refresh, render } = App;
   const { addDays } = Calc;
   const WD = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 
@@ -68,7 +68,7 @@
     const lastDate = c.tankDays[0] && c.tankDays[0].date;
     const win = lastDate ? c.tankDays.filter((d) => d.date > addDays(lastDate, -30)) : [];
     const series = (f) => c.tanks.map((tk) => ({ name: tk.name, pts: win.filter((d) => d.tank.id === tk.id).map((d) => ({ x: d.date, y: f(d) })) })).filter((s) => s.pts.length);
-    const bad = seeAll() ? pending() : [];
+    const bad = isMgr() ? pending() : [];
     const byType = {};
     for (const i of bad) byType[i.type] = (byType[i.type] || 0) + 1;
 
@@ -95,7 +95,7 @@
         <p class="small muted" style="margin:4px 0 0">${rep ? `${fmt(rep.tot.delivered)} L delivered in cycle ${esc(code)}` : ''}${dels[0] ? `${rep ? ' · ' : ''}last one ${fdate(dels[0].date)}` : ''}</p>
         <ul class="alerts">${dels.slice(0, 4).map((d) => `<li><span>${fdate(d.date)} · ${esc((c.E.get(d.tank_id) || {}).name || '?')}</span><b class="num">${fmt(d.liters)} L</b></li>`).join('') || '<li class="muted">No delivery yet.</li>'}</ul>
         <p style="margin:10px 0 0"><button data-act="add-delivery">+ Add delivery</button></p></div>
-      ${seeAll() ? `<div class="card go" data-go="checks"><div class="rowsb"><h2 style="margin:0">Data checks, last 30 days</h2>${open('checks', 'Open Checks')}</div><ul class="alerts">${Object.entries(byType).map(([k, n]) => `<li><span>${esc(k)}</span><span class="pill ${bad.find((i) => i.type === k).sev}">${n}</span></li>`).join('') || '<li class="muted">Nothing to check.</li>'}
+      ${isMgr() ? `<div class="card go" data-go="checks"><div class="rowsb"><h2 style="margin:0">Data checks, last 30 days</h2>${open('checks', 'Open Checks')}</div><ul class="alerts">${Object.entries(byType).map(([k, n]) => `<li><span>${esc(k)}</span><span class="pill ${bad.find((i) => i.type === k).sev}">${n}</span></li>`).join('') || '<li class="muted">Nothing to check.</li>'}
           ${openFlags().length ? `<li><span>Problems reported by the team</span><span class="pill bad">${openFlags().length}</span></li>` : ''}</ul></div>` : ''}
     </div>
     <div class="cols">

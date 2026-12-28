@@ -8,11 +8,8 @@
   const fdate = (iso) => { if (!iso) return '–'; if (!/^\d{4}-\d{2}-\d{2}/.test(iso)) return esc(iso); const [y, m, d] = iso.split('-'); return `${+d} ${MONTHS[+m - 1]} ${y}`; };
   const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   const isMgr = () => S.me && S.me.role === 'manager';
-  // Monitor: sees everything a manager sees, and can change nothing (the database refuses it too).
+  // Monitor (look only): the phone view (daily/) is their only screen. They never get this site: see boot().
   const isMon = () => S.me && S.me.role === 'monitor';
-  const seeAll = () => isMgr() || isMon();
-  // What a monitor cannot do. These buttons are hidden for them (css: .look-only) and refused here.
-  const CHANGES = /^(add|del|edit)-|^(save-entry|flag|resolve-flag|stock-check|close-cycle|do-import|reset-demo|check-normal|check-edit|check-undo)$/;
   const pill = (s) => (s ? `<span class="pill ${s.k}">${esc(s.t)}</span>` : '');
   const opts = (list, sel, blank) => (blank != null ? `<option value="">${esc(blank)}</option>` : '') + list.map(([v, l]) => `<option value="${esc(v)}"${v === sel ? ' selected' : ''}>${esc(l)}</option>`).join('');
 
@@ -136,7 +133,7 @@
     const prevT = before(S.db.tank_readings.filter((r) => r.tank_id === st.tank));
     const dels = S.db.deliveries.filter((d) => d.tank_id === st.tank && d.date === st.date);
     const cyc = c.cycleFor(st.tank, st.date);
-    const full = isMgr() || isMon(); // an employee only enters the day: the cycle and the 14-day follow-up are for whoever supervises
+    const full = isMgr(); // an employee only enters the day: the cycle and the 14-day follow-up are for the manager
     const missed = full ? [] : missedDays(st.tank);
     // An employee enters today or a day that was missed, nothing else. A missed day just saved stays on screen,
     // shown as submitted: jumping back to Today's empty fields looked as if nothing had been saved.
@@ -147,8 +144,8 @@
     const wd = (d) => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' });
     const dayNote = off ? `<div class="card dayoff"><span><b>Day off.</b> Marked as a day with no reading${off.created_by ? ' by ' + esc(off.created_by) : ''}.</span>${isMgr() ? `<button data-act="del-day-off" data-id="${off.id}">Remove the day off</button>` : ''}</div>`
       : nothing && Calc.isSunday(st.date) ? `<div class="card dayoff"><span><b>Day off.</b> Sunday: no reading is expected.</span></div>`
-      : nothing && !isMon() ? `<div class="card dayoff"><span>Nothing is entered for <b>${fdate(st.date)}</b>. If nobody took the readings that day, mark it instead of leaving it empty.</span><button data-act="add-day-off" data-id="${st.date}">No reading taken this day</button></div>` : '';
-    const locked = (existing) => isMon() || (!!existing && !isMgr());
+      : nothing ? `<div class="card dayoff"><span>Nothing is entered for <b>${fdate(st.date)}</b>. If nobody took the readings that day, mark it instead of leaving it empty.</span><button data-act="add-day-off" data-id="${st.date}">No reading taken this day</button></div>` : '';
+    const locked = (existing) => !!existing && !isMgr();
     // What is already saved shows as submitted, not as fields again. A manager gets the fields back with Edit, to correct.
     const editing = isMgr() && st.edit === `${st.date}|${st.tank}`;
     const sent = (x) => `<span class="pill ok">Submitted</span>${x.created_by ? ` <span class="small muted">by ${esc(x.created_by)}</span>` : ''}`;
@@ -187,7 +184,7 @@
           ${field('k:' + g.id, 'kWh meter', r && r.kwh_reading, r, pK, pK && pK.kwh_reading, 'kWh', 'meter')}</div>`;
       }).join('') || '<div class="empty">No generator linked to this site.</div>'}
       <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px;align-items:center;flex-wrap:wrap">
-        ${isMon() ? '<span class="small muted">Look only: this account cannot enter or change readings.</span>' : allSent ? `<span class="small muted">Everything is submitted for ${fdate(st.date)}. ${isMgr() ? 'Use Edit to correct a value.' : 'If a value is wrong, report it: only a manager can correct it.'}</span>` : !isMgr() ? '<span class="small muted">Once saved, only a manager can correct a reading. Check before saving.</span>' : ''}
+        ${allSent ? `<span class="small muted">Everything is submitted for ${fdate(st.date)}. ${isMgr() ? 'Use Edit to correct a value.' : 'If a value is wrong, report it: only a manager can correct it.'}</span>` : !isMgr() ? '<span class="small muted">Once saved, only a manager can correct a reading. Check before saving.</span>' : ''}
         <button data-act="flag">Report a problem</button>${isMgr() && anySent ? `<button data-act="edit-entry" data-id="${editing ? '' : `${st.date}|${st.tank}`}">${editing ? 'Cancel edit' : 'Edit'}</button>` : ''}${allSent ? '' : `<button class="primary" data-act="save-entry">Save readings for ${fdate(st.date)}</button>`}</div>
     </div>`;
   };
@@ -379,7 +376,7 @@
       <tbody>${[...c.cycles].reverse().map((x) => `<tr><td><b>${esc(x.code)}</b></td><td>${esc((c.E.get(x.tank_id) || {}).name)}</td><td>${esc(x.month)} ${esc(x.year)}</td><td>${fdate(x.start_date)}</td><td>${fdate(x.end_date)}</td><td><span class="pill ${x.status === 'Open' ? 'ok' : 'missing'}">${esc(x.status)}</span></td>
         <td class="act"><button class="ghost" data-act="edit-cycle" data-id="${x.id}">Edit</button><button class="ghost danger" data-act="del-cycle" data-id="${x.id}">Delete</button></td></tr>`).join('') || '<tr><td colspan="7" class="empty">No cycle yet.</td></tr>'}</tbody></table></div></div>`;
     if (tab === 'users') body = `<div class="card"><div class="head" style="margin-bottom:12px"><h2 style="margin:0">Who can sign in</h2><span class="sp"></span><button class="primary" data-act="add-user">+ Add person</button></div>
-      <p class="small muted">A person signs in with their email and password. Employee: can add readings, deliveries and services, and see everything except Stock, Monthly report and Settings. Manager: everything, including corrections. Monitor: sees everything a manager sees, and cannot add or change anything.</p>
+      <p class="small muted">A person signs in with their email and password. Employee: can add readings, deliveries and services, and see everything except Stock, Monthly report and Settings. Manager: everything, including corrections. Monitor: only the phone view (the numbers of the day), and cannot add or change anything.</p>
       <div class="tw"><table><thead><tr><th>Email</th><th>Name</th><th>Access</th><th></th></tr></thead>
       <tbody>${S.db.profiles.map((p) => `<tr><td>${esc(p.email)}</td><td>${esc(p.full_name)}</td><td><span class="pill ${p.role === 'manager' ? 'warn' : 'ok'}" style="text-transform:capitalize">${esc(p.role)}</span></td>
         <td class="act">${p.email === S.me.email ? '<span class="small muted">you</span>' : `<button class="ghost" data-act="edit-user" data-id="${esc(p.email)}">Edit</button><button class="ghost danger" data-act="del-user" data-id="${esc(p.email)}">Remove</button>`}</td></tr>`).join('')}</tbody></table></div></div>`;
@@ -489,7 +486,7 @@
     openForm({ title: p ? 'Edit access' : 'Add person', fields: [
       { name: 'email', label: 'Google email', type: 'email', value: p && p.email, required: true, disabled: !!p },
       { name: 'full_name', label: 'Name', value: p && p.full_name },
-      { name: 'role', label: 'Access', type: 'select', options: [['employee', 'Employee'], ['monitor', 'Monitor (look only)'], ['manager', 'Manager']], value: p ? p.role : 'employee', required: true },
+      { name: 'role', label: 'Access', type: 'select', options: [['employee', 'Employee'], ['monitor', 'Monitor (phone view only)'], ['manager', 'Manager']], value: p ? p.role : 'employee', required: true },
     ], onSubmit: (v) => (p ? Store.update('profiles', p.email, v) : Store.insert('profiles', { ...v, email: v.email.toLowerCase() })) });
   }
 
@@ -535,15 +532,14 @@
     let id = location.hash.slice(1) || 'dashboard';
     if (id === 'admin') id = 'settings'; // its former name: old links and bookmarks still open it
     const n = NAV.find((x) => x.id === id);
-    return n && (!n.mgr || seeAll()) ? id : 'dashboard';
+    return n && (!n.mgr || isMgr()) ? id : 'dashboard';
   }
   function render() {
     const r = route(), cfg = window.APP_CONFIG || {};
-    const nav = NAV.filter((n) => !n.card && (!n.mgr || seeAll()));
+    const nav = NAV.filter((n) => !n.card && (!n.mgr || isMgr()));
     const here = NAV.find((n) => n.id === r), up = here.card ? NAV.find((n) => n.id === (here.back || 'dashboard')) : null;
     // Back to the portal and its list of apps. Only when this site is opened through the portal.
     const portalHome = Store.portal() ? Store.portal().url + '/' : null;
-    document.body.classList.toggle('look-only', !!isMon());
     // The company on the first line, this app on the second: the same in every app.
     const brand = `<a class="as-brand" href="#dashboard"><img class="as-brand-mark" src="icons/logo.png" alt="" width="38" height="36"><span class="as-brand-text"><b>${esc(cfg.SITE_NAME || 'Aoun Station')}</b><small>Generators</small></span></a>`;
     $('#app').innerHTML = `<div class="shell">
@@ -552,7 +548,7 @@
       <nav class="side as-side as-drawer">${brand}
       <div class="as-nav">${nav.map((n, i) => `${n.mgr && !nav[i - 1].mgr ? '<p class="as-nav-group">Manager</p>' : ''}<a href="#${n.id}" class="as-nav-link${n.id === r ? ' is-active' : ''}"${n.id === r ? ' aria-current="page"' : ''}>${ico(n.icon)}<span>${n.label}</span>${n.badge ? n.badge() : ''}</a>`).join('')}</div>
       <div class="who as-side-foot"><div class="as-who"><b title="${esc(S.me.email)}">${esc(S.me.name)}</b><span>${esc(S.me.role)}</span></div>
-        ${seeAll() ? `<a class="as-nav-link" href="daily/index.html">${ico('phone')}<span>Phone view</span></a>` : ''}
+        ${isMgr() ? `<a class="as-nav-link" href="daily/index.html">${ico('phone')}<span>Phone view</span></a>` : ''}
         ${portalHome ? `<a class="as-nav-link" href="${esc(portalHome)}">${ico('apps')}<span>All apps</span></a>` : ''}
         <button class="as-nav-link" type="button" data-theme>${ico(isDark() ? 'sun' : 'moon')}<span>${isDark() ? 'Light mode' : 'Dark mode'}</span></button>
         ${S.me.demo ? `<select data-demo-role aria-label="Demo access level">${opts([['manager', 'View as manager'], ['monitor', 'View as monitor'], ['employee', 'View as employee']], S.me.role)}</select>` : `<button class="as-nav-link" data-act="sign-out">${ico('out')}<span>Sign out</span></button>`}</div>
@@ -605,14 +601,13 @@
     const go = ev.target.closest('[data-go]');
     if (go && !ev.target.closest('a, button') && !String(getSelection())) { location.hash = '#' + go.dataset.go; return; }
     const el = ev.target.closest('[data-act]'); if (!el) return;
-    if (isMon() && CHANGES.test(el.dataset.act)) { toast('Look only: this account cannot change anything.', true); return; }
     const fn = A[el.dataset.act]; if (fn) fn(el.dataset.id);
   });
   document.addEventListener('change', async (ev) => {
     const el = ev.target;
     if (el.dataset.f) { S.f[el.dataset.f] = el.value || null; if (el.dataset.f === 'tank') S.f.gen = null; S.f.limit = null; render(); }
     else if (el.dataset.entry) { S.entry[el.dataset.entry] = el.value; render(); }
-    else if (el.hasAttribute('data-demo-role')) { Store.setDemoRole(el.value); S.me = await Store.session(); render(); }
+    else if (el.hasAttribute('data-demo-role')) { Store.setDemoRole(el.value); S.me = await Store.session(); if (isMon()) location.replace('daily/index.html'); else render(); }
     else if (el.hasAttribute('data-import') && el.files[0]) {
       toast('Reading the file…');
       try { const res = await Importer.parse(el.files[0]); S.pendingImport = { name: el.files[0].name, ...res }; render(); } catch (e) { toast('Could not read this file: ' + e.message, true); }
@@ -632,9 +627,9 @@
       S.me = await Store.session();
       if (!S.me) return renderLogin();
       if (!S.me.role) return renderDenied();
-      // A monitor opens on the phone view (daily/). Its "Full site" link comes back here with a screen named, so it stays.
+      // A monitor only has the phone view (daily/): whatever address or link brought them here, they are sent there.
       // A manager opens here, and reaches the phone view from the menu.
-      if (isMon() && !location.hash) return location.replace('daily/index.html');
+      if (isMon()) return location.replace('daily/index.html');
       // Tell the portal this person has the app open: now, every minute, and when they come back to it.
       Store.ping();
       setInterval(Store.ping, 60000);
@@ -644,5 +639,5 @@
       document.addEventListener('visibilitychange', autoRefresh);
     } catch (e) { $('#app').innerHTML = `<p class="boot">Could not start: ${esc(e.message || e)}</p>`; }
   }
-  window.App = { S, V, A, X, NAV, parseNum, $, esc, fmt, usd, fdate, today, isMgr, isMon, seeAll, pill, opts, toast, openForm, del, find, refresh, autoRefresh, render, boot };
+  window.App = { S, V, A, X, NAV, parseNum, $, esc, fmt, usd, fdate, today, isMgr, isMon, pill, opts, toast, openForm, del, find, refresh, autoRefresh, render, boot };
 })();

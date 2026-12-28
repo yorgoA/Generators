@@ -1,11 +1,13 @@
-// The phone view (/daily), for managers and monitors (look-only accounts): the few numbers worth a glance,
-// on one screen, made to be added to the phone's home screen (daily.webmanifest).
+// The phone view (/daily), for managers and monitors: the few numbers worth a glance, on one screen,
+// made to be added to the phone's home screen (daily.webmanifest). It is the only screen of a monitor
+// (look-only account): no link leads them to the site, and the site sends them back here (js/app.js, boot).
 //   1. the diesel in stock now, and how many days it lasts
 //   2. each site: tank level, days left, and whether today's readings are entered
 //   3. energy, diesel and efficiency of the last day entered
 //   4. what needs attention: diesel to order, services due, missed days, problems reported
 //   5. the running cycle, and the last 7 days
 // Nothing can be entered here. It refreshes itself. An employee is sent back to the site.
+// Demo mode: the access level is switched here too, or a demo monitor could not leave this page.
 (function () {
   const REFRESH_MS = 5 * 60000;
   const DAYS = 7;
@@ -122,7 +124,7 @@
         <p class="small muted">Diesel is counted from one tank level to the next: a day with no level shows with the next one entered.</p>
       </section>
 
-      <footer><a href="${HOME}#dashboard">Full site</a><button id="th">${document.documentElement.classList.contains('dark') || (!document.documentElement.classList.contains('light') && matchMedia('(prefers-color-scheme: dark)').matches) ? 'Light mode' : 'Dark mode'}</button>${me.demo ? '' : '<button id="so">Sign out</button>'}</footer>
+      <footer>${me.role === 'manager' ? `<a href="${HOME}#dashboard">Full site</a>` : ''}<button id="th">${document.documentElement.classList.contains('dark') || (!document.documentElement.classList.contains('light') && matchMedia('(prefers-color-scheme: dark)').matches) ? 'Light mode' : 'Dark mode'}</button>${me.demo ? `<select id="dr" aria-label="Demo access level">${[['manager', 'View as manager'], ['monitor', 'View as monitor'], ['employee', 'View as employee']].map(([v, l]) => `<option value="${v}"${v === me.role ? ' selected' : ''}>${l}</option>`).join('')}</select>` : '<button id="so">Sign out</button>'}</footer>
     </div>`;
   }
 
@@ -140,6 +142,7 @@
         try { localStorage.setItem('generators_theme', next); } catch (e) { /* private window */ }
         th.textContent = next === 'dark' ? 'Light mode' : 'Dark mode';
       };
+      const dr = $('#dr'); if (dr) dr.onchange = () => { Store.setDemoRole(dr.value); location.replace(dr.value === 'employee' ? HOME : location.pathname); };
       const so = $('#so'); if (so) so.onclick = async () => { await Store.signOut(); location.replace(HOME); };
     } catch (e) {
       const er = $('#rferr');
