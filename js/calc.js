@@ -39,8 +39,9 @@ window.Calc = (function () {
     // ---- Tank, reading by reading -------------------------------------------
     // consumed = previous level + deliveries in between - this level.
     // A delivery dated on a reading day normally counts before that reading. If the
-    // level did not rise that day and the NEXT interval only makes sense with it,
-    // the truck came after the reading: the delivery is moved to the next interval.
+    // next interval only makes sense with it, or if counting it after the reading
+    // fits the tank's usual consumption better, the truck came after the reading:
+    // the delivery is moved to the next interval.
     const tankDays = [];
     const daysOfTank = new Map(); // tank id -> days, oldest first
     for (const t of tanks) {
@@ -60,10 +61,23 @@ window.Calc = (function () {
         const r = rs[i], prev = rs[i - 1];
         let delivered = before[i] + same[i] + carry, shifted = false;
         carry = 0;
-        if (prev && same[i] > 0 && i + 1 < rs.length) {
-          const without = Number(prev.diesel_level) + delivered - same[i] - Number(r.diesel_level);
-          const nextWithout = Number(r.diesel_level) + before[i + 1] + same[i + 1] - Number(rs[i + 1].diesel_level);
-          if (without >= 0 && nextWithout < 0) { delivered -= same[i]; carry = same[i]; shifted = true; }
+        if (prev && same[i] > 0) {
+          const s = same[i], level = Number(r.diesel_level), next = rs[i + 1];
+          const without = Number(prev.diesel_level) + delivered - s - level;
+          const nextWithout = next ? level + before[i + 1] + same[i + 1] - Number(next.diesel_level) : null;
+          // What this tank usually burns per day: median of its last 7 intervals.
+          const rates = days.filter((d) => d.consumed > 0 && d.days > 0).slice(-7).map((d) => d.consumed / d.days).sort((a, b) => a - b);
+          const rate = rates.length ? rates[rates.length >> 1] : null;
+          let after;
+          if (nextWithout != null && nextWithout < 0) after = true; // the next interval is impossible without it
+          else if (rate == null) after = !next && level <= Number(prev.diesel_level); // no history: a level that did not rise
+          else { // both readings are possible: keep the one closest to the usual consumption
+            const u1 = rate * dayDiff(prev.date, r.date);
+            let costBefore = Math.abs(without + s - u1), costAfter = Math.abs(without - u1);
+            if (next) { const u2 = rate * dayDiff(r.date, next.date); costBefore += Math.abs(nextWithout - u2); costAfter += Math.abs(nextWithout + s - u2); }
+            after = costAfter < costBefore;
+          }
+          if (without >= 0 && after) { delivered -= s; carry = s; shifted = true; }
         }
         const day = { id: r.id, date: r.date, tank: t, cycle: cycleFor(t.id, r.date), level: Number(r.diesel_level),
           delivered: prev ? delivered : 0, shifted,

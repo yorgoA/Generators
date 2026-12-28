@@ -163,6 +163,34 @@ near('Late truck: next day 500 L, not -4500', x.tankDays.find((q) => q.date === 
 d = mk(); L(d, '2026-03-01', 5000); L(d, '2026-03-02', 9500); L(d, '2026-03-03', 9000);
 d.deliveries.push({ id: 'p', date: '2026-03-02', tank_id: 'T', liters: 5000, price_per_liter: 1 });
 near('Truck before the reading: 500 L', Calc.build(d).tankDays.find((q) => q.date === '2026-03-02').consumed, 500);
+// Truck after the reading on the LATEST day: no next reading yet to settle it
+d = mk(); L(d, '2026-03-01', 5000); L(d, '2026-03-02', 4800); L(d, '2026-03-03', 4600);
+d.deliveries.push({ id: 'p', date: '2026-03-03', tank_id: 'T', liters: 500, price_per_liter: 1 });
+x = Calc.build(d);
+near('Late truck today: 200 L used, not 700', x.tankDays.find((q) => q.date === '2026-03-03').consumed, 200);
+near('Late truck today: the 500 L wait for the next reading', x.tankDays.find((q) => q.date === '2026-03-03').pending, 500);
+L(d, '2026-03-04', 4900);
+x = Calc.build(d);
+near('Late truck today, next day read: still 200 L', x.tankDays.find((q) => q.date === '2026-03-03').consumed, 200);
+near('Late truck today, next day read: 200 L', x.tankDays.find((q) => q.date === '2026-03-04').consumed, 200);
+// Truck before the reading on the latest day stays as it was
+d = mk(); L(d, '2026-03-01', 5000); L(d, '2026-03-02', 4800); L(d, '2026-03-03', 5100);
+d.deliveries.push({ id: 'p', date: '2026-03-03', tank_id: 'T', liters: 500, price_per_liter: 1 });
+near('Truck before the reading today: 200 L', Calc.build(d).tankDays.find((q) => q.date === '2026-03-03').consumed, 200);
+// Truck after the reading on a PAST day, when the next day burns more than the delivery:
+// both readings are possible, the usual consumption decides
+d = mk(); L(d, '2026-03-01', 9000); L(d, '2026-03-02', 8200); L(d, '2026-03-03', 7400); L(d, '2026-03-04', 7100); L(d, '2026-03-05', 6300);
+d.deliveries.push({ id: 'p', date: '2026-03-03', tank_id: 'T', liters: 500, price_per_liter: 1 });
+x = Calc.build(d);
+near('Late truck, past day: 800 L used, not 1300', x.tankDays.find((q) => q.date === '2026-03-03').consumed, 800);
+near('Late truck, past day: next day 800 L, not 300', x.tankDays.find((q) => q.date === '2026-03-04').consumed, 800);
+near('Late truck, past day: stock unchanged', x.stock()[0].calculated, 6300);
+// Same delivery before the reading: nothing moves
+d = mk(); L(d, '2026-03-01', 9000); L(d, '2026-03-02', 8200); L(d, '2026-03-03', 7900); L(d, '2026-03-04', 7100); L(d, '2026-03-05', 6300);
+d.deliveries.push({ id: 'p', date: '2026-03-03', tank_id: 'T', liters: 500, price_per_liter: 1 });
+x = Calc.build(d);
+near('Truck before the reading, past day: 800 L', x.tankDays.find((q) => q.date === '2026-03-03').consumed, 800);
+near('Truck before the reading, past day: next day 800 L', x.tankDays.find((q) => q.date === '2026-03-04').consumed, 800);
 
 // Delivery already inside the first level of the first cycle is not counted twice
 d = mk(); L(d, '2026-03-01', 7500); L(d, '2026-03-02', 7000);
