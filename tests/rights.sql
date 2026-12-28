@@ -103,3 +103,29 @@ set role authenticated;
 select portal_account_remove((select id from sam));
 reset role;
 select 'left_after_remove=' || (select count(*) from profiles where email = 'sam@x.com') || '/' || (select count(*) from auth.users where email = 'sam@x.com');
+
+\echo '--- KPI PAGE (portal Users page, "KPIs" line)'
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000f2', 'Owner@X.com'), ('00000000-0000-0000-0000-0000000000f3', 'kim@x.com');
+set role authenticated;
+set request.jwt.claims = '{"email":"kim@x.com","sub":"00000000-0000-0000-0000-0000000000f3"}';
+select 'kpi_before=' || portal_kpi_allowed();
+\echo 'someone else touches the list (expect 3 errors):'
+select portal_kpi_viewer_set('kim@x.com', true);
+select * from portal_kpi_viewers_list();
+select count(*) from portal_kpi_viewers;
+set request.jwt.claims = '{"email":"owner@x.com","sub":"00000000-0000-0000-0000-0000000000f2"}';
+select 'kpi_owner=' || portal_kpi_allowed();
+select portal_kpi_viewer_set(' Kim@X.com ', true);
+select portal_kpi_viewer_set('kim@x.com', true);
+select 'kpi_list=' || string_agg(email, ',') from portal_kpi_viewers_list();
+select portal_kpi_viewer_set('not an email', true);
+set request.jwt.claims = '{"email":"kim@x.com","sub":"00000000-0000-0000-0000-0000000000f3"}';
+select 'kpi_after=' || portal_kpi_allowed();
+\echo 'the KPI page does not open the Online page (expect 1 error):'
+select count(*) as online_rows from portal_presence_list();
+set request.jwt.claims = '{"email":"owner@x.com","sub":"00000000-0000-0000-0000-0000000000f2"}';
+select 'owner_online_rows=' || count(*) from portal_presence_list();
+select portal_kpi_viewer_set('kim@x.com', false);
+set request.jwt.claims = '{"email":"kim@x.com","sub":"00000000-0000-0000-0000-0000000000f3"}';
+select 'kpi_taken_away=' || portal_kpi_allowed();
+reset role;

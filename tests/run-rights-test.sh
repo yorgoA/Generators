@@ -21,8 +21,10 @@ psql -q -c "create role anon nologin; create role authenticated nologin; create 
   create table auth.identities (id uuid primary key, user_id uuid references auth.users(id) on delete cascade, provider_id text, identity_data jsonb,
     provider text, last_sign_in_at timestamptz, created_at timestamptz, updated_at timestamptz);
   insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000f1', 'boss@x.com');"
-sed "s/YOUR_EMAIL_HERE/boss@x.com/" supabase/schema.sql | psql -q -v ON_ERROR_STOP=1
-sed "s/YOUR_EMAIL_HERE/boss@x.com/" supabase/schema.sql | psql -q -v ON_ERROR_STOP=1   # must be safe to run twice
+# The portal's owner account (portal_owner) becomes owner@x.com for the test.
+schema() { sed -e "s/YOUR_EMAIL_HERE/boss@x.com/" -e "s/lower(u.email) = '[^']*'/lower(u.email) = 'owner@x.com'/" supabase/schema.sql; }
+schema | psql -q -v ON_ERROR_STOP=1
+schema | psql -q -v ON_ERROR_STOP=1   # must be safe to run twice
 OUT=$(psql -f tests/rights.sql 2>&1)
 echo "$OUT"
 fail=0
@@ -70,4 +72,13 @@ check 'role_after_change=manager' "manager changes a role"
 check 'cannot remove your own account' "manager cannot remove themself"
 check 'cannot take the manager role away from yourself' "manager cannot demote themself"
 check 'left_after_remove=0/0' "removed account loses access and sign-in"
+check 'kpi_before=false' "KPI page closed to someone not on the list"
+check 'permission denied for table portal_kpi_viewers' "KPI list cannot be read directly"
+[ "$(echo "$OUT" | grep -c 'Not allowed')" = 3 ] && echo "PASS  only the owner account changes or reads the KPI list, and sees who is online" || { echo "FAIL  only the owner account changes or reads the KPI list, and sees who is online"; fail=1; }
+check 'kpi_owner=true' "owner account sees the KPI page"
+check 'kpi_list=kim@x.com' "owner account puts someone on the KPI list, once"
+check 'An email is needed' "KPI list refuses what is not an email"
+check 'kpi_after=true' "someone on the list sees the KPI page"
+check 'owner_online_rows=' "owner account still sees who is online"
+check 'kpi_taken_away=false' "owner account takes someone off the KPI list"
 [ $fail = 0 ] && echo "ALL RIGHTS TESTS PASSED" || { echo "SOME TESTS FAILED"; exit 1; }
