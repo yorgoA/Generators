@@ -2,6 +2,7 @@
 // Pure functions: raw tables in, computed rows out.
 window.Calc = (function () {
   const IDLE_RATE = 15; // litres per hour for a generator running with no load
+  const SITE_KWH_PER_L = 3.5; // what a litre of diesel gives at a site: 1,000 L make 3,500 kWh. Used when a kWh meter is broken
   const ALERT_SERVICE_H = 24; // a phone notification when a service is this close, in hours of running
   const ALERT_DIESEL_L = 1000; // and when a tank holds less than this
   const SERVICE_TYPES = [
@@ -106,6 +107,7 @@ window.Calc = (function () {
     // ---- Generator rows: working hours / kWh = this meter - previous meter ------
     const rows = [];
     const rowsOfGen = new Map(); // generator id -> rows, oldest first
+    const usualKw = new Map(); // generator id -> its usual output in kW, or null while it has too few good readings
     for (const g of gens) {
       const rs = db.generator_readings.filter((r) => r.generator_id === g.id).sort(byDate);
       // A meter only goes up, and only as fast as the machine allows. A value that breaks
@@ -114,7 +116,7 @@ window.Calc = (function () {
       // changed (replaced, reset, jumped) and counting restarts from there.
       const meter = (bound, tol) => {
         let good = null, pend = null;
-        return (v, date) => {
+        const step = (v, date) => {
           if (v == null) return { work: 0, unknown: true };
           if (!good) { good = { v, date }; return { work: 0, days: null }; }
           const days = Math.max(1, dayDiff(good.date, date)), d = v - good.v;
@@ -127,22 +129,34 @@ window.Calc = (function () {
           pend = { v, date };
           return { work: 0, unknown: true, odd: d < 0 ? 'down' : 'jump', delta: d, days };
         };
+        step.restart = (v, date) => { good = { v, date }; pend = null; }; // counting starts again from this value
+        return step;
       };
       const stepH = meter((days) => 24 * days + 1, 1);
       const stepK = meter((days) => (g.capacity_kw ? g.capacity_kw * 1.1 * 24 * days : Infinity), 5);
       const mine = [];
       let waiting = []; // rows whose kWh value was set aside, until we know what it was
+      // A kWh meter marked as broken (Settings): from the first broken day until the repair, what it
+      // shows is kept but not used, and the energy is estimated from the hours run. The first
+      // reading from the repair day on is where counting starts again, so that day is estimated too.
+      const faults = (db.meter_faults || []).filter((f) => f.generator_id === g.id);
+      const faultOn = (date) => faults.find((f) => f.start_date <= date && (!f.repaired_on || date < f.repaired_on)) || null;
+      let fault = null; // the broken period we are in, or just came out of without a new starting value yet
       for (const r of rs) {
         const h = r.hours_reading == null ? null : Number(r.hours_reading);
         const k = r.kwh_reading == null ? null : Number(r.kwh_reading);
-        const H = stepH(h, r.date), K = stepK(k, r.date);
+        const H = stepH(h, r.date), now = faultOn(r.date), broken = now || fault;
+        if (now) fault = now;
+        else if (fault && k != null) { stepK.restart(k, r.date); fault = null; }
+        if (broken) waiting = []; // what was set aside before is not explained by a reading after the repair
+        const K = broken ? { work: 0, unknown: true } : stepK(k, r.date);
         const workH = H.work, workK = K.work, resetH = !!H.reset, resetK = !!K.reset;
         const gapDays = H.days || K.days || null;
         const tankId = r.tank_id || g.linked_tank_id; // the tank it was feeding from on that day
         const row = {
           id: r.id, date: r.date, gen: g, tank: E.get(tankId) || null, cycle: tankId ? cycleFor(tankId, r.date) : null,
           hours: h, kwh: k, workH, workK, resetH, resetK, gapDays, kDays: K.days || null, hDays: H.days || null, kUnknown: !!K.unknown, hUnknown: !!H.unknown, oddH: H.odd ? H : null, oddK: K.odd ? K : null,
-          notes: r.notes, by: r.created_by, fuel: null, eff: null, status: null, tankDay: null, spread: false, raw: r,
+          kBroken: broken || null, notes: r.notes, by: r.created_by, fuel: null, eff: null, status: null, tankDay: null, spread: false, raw: r,
         };
         rows.push(row); mine.push(row);
         if (K.odd) waiting.push(row);
@@ -155,13 +169,16 @@ window.Calc = (function () {
       }
       // A day whose kWh value could not be used, while the hours meter shows the generator ran:
       // its energy is estimated from its hours and its own usual output, so that it still gets
-      // its share of the diesel. Marked as estimated everywhere.
+      // its share of the diesel. Marked as estimated everywhere. For a meter marked as broken this
+      // is only what is used while the diesel of the day is not known (see fromDiesel below).
       const usual = mine.filter((r) => !r.kUnknown && r.workK > 0 && r.workH > 1).map((r) => r.workK / r.workH).sort((a, b) => a - b);
       const kw = usual.length >= 5 ? usual[Math.floor(usual.length / 2)] : null;
-      if (kw) for (const r of mine) {
-        if (r.oddK && !r.kBridged && !r.hUnknown && r.workH > 0.5) { r.workK = r.workH * kw; r.kEstimated = true; r.kUnknown = false; r.usualKw = kw; }
+      for (const r of mine) {
+        const use = (r.kBroken && Number(r.kBroken.usual_kw)) || kw; // a broken period can give its own figure
+        if (r.kBroken && !r.hUnknown && r.workH <= 0.5) r.kUnknown = false; // it did not run: no energy, nothing to estimate
+        else if (use && !r.hUnknown && r.workH > 0.5 && (r.kBroken || (r.oddK && !r.kBridged))) { r.workK = r.workH * use; r.kEstimated = true; r.kUnknown = false; r.usualKw = use; }
       }
-      rowsOfGen.set(g.id, mine);
+      rowsOfGen.set(g.id, mine); usualKw.set(g.id, kw);
     }
 
     // ---- Share each tank interval's consumption between its generators ---------
@@ -175,6 +192,11 @@ window.Calc = (function () {
       const days = daysOfTank.get(t.id) || [];
       const mine = rows.filter((r) => r.tank && r.tank.id === t.id).sort(byDate);
       const groups = days.map(() => []), parts = days.map(() => []);
+      // A generator whose kWh meter is marked as broken, in an interval whose diesel is known: its
+      // energy comes from the diesel, not from its hours alone. The site made 3.5 kWh per litre
+      // burned; what the working meters measured is taken off, and the rest is shared between
+      // the generators with a broken meter by the hours each one ran.
+      const fromDiesel = (r, j) => !!r.kBroken && !r.hUnknown && r.workH > 0.5 && j > 0 && days[j].consumed > 0;
       let p = 0;
       days.forEach((day, j) => {
         while (p < mine.length && mine[p].date <= day.date) groups[j].push(mine[p++]);
@@ -183,6 +205,7 @@ window.Calc = (function () {
       days.forEach((day, j) => {
         for (const r of groups[j]) {
           r.tankDay = day; r.spread = r.date !== day.date;
+          if (fromDiesel(r, j)) continue; // counted below, once the measured kWh of the interval are known
           if (!(r.workK > 0)) continue;
           const span = Math.max(1, (r.kEstimated ? r.hDays : r.kDays) || 1), start = addDays(r.date, -span);
           r.kSpan = 0;
@@ -202,6 +225,15 @@ window.Calc = (function () {
         if (i === 0 || day.consumed == null || day.consumed <= 0) return;
         const idle = groups[i].filter((r) => !r.kUnknown && r.workK <= 0);
         const remaining = Math.max(0, day.consumed - sum(idle, (r) => r.workH * IDLE_RATE));
+        const broken = groups[i].filter((r) => fromDiesel(r, i));
+        if (broken.length) {
+          const rest = Math.max(0, remaining * SITE_KWH_PER_L - sum(parts[i], 'k')), h = sum(broken, 'workH');
+          for (const r of broken) {
+            const k = (rest * r.workH) / h;
+            r.workK = k; r.kEstimated = true; r.kFromDiesel = true; r.kUnknown = false; r.kSpan = 1; r.fuel = 0;
+            if (k > 0) { parts[i].push({ r, k }); day.kwh += k; day.kwhEst += k; }
+          }
+        }
         const workKwh = sum(parts[i], 'k');
         for (const r of idle) r.fuel = r.workH > 0 ? r.workH * IDLE_RATE : 0;
         for (const { r, k } of parts[i]) {
@@ -363,7 +395,8 @@ window.Calc = (function () {
         if (r.gapDays && r.workH > 24 * r.gapDays + 0.5) add('bad', 'Too many hours', r.date, r.gen.name, `${r.workH.toFixed(1)} working hours in ${r.gapDays} day(s): more than the time elapsed.`, tk);
         if (r.gen.capacity_kw && r.workH > 0.5 && r.workK > r.gen.capacity_kw * r.workH * 1.1) add('bad', 'Too many kWh', r.date, r.gen.name, `${Math.round(r.workK)} kWh in ${r.workH.toFixed(1)} h is above the generator capacity (${r.gen.capacity_kw}).`, tk);
         if (r.workK > 0 && r.workH === 0 && r.gapDays && !r.hUnknown) add('warn', 'kWh without hours', r.date, r.gen.name, 'kWh were produced but the hours meter did not move.', tk);
-        if ((r.kUnknown && !r.oddK) || (r.hUnknown && !r.oddH)) add('warn', 'Meter missing', r.date, r.gen.name, `${r.kUnknown ? 'kWh' : 'Hours'} meter was not entered${r.kUnknown ? ': this generator gets no diesel share that day' : ''}.`, tk);
+        if (r.kBroken && r.kUnknown) add('warn', 'Meter broken', r.date, r.gen.name, `kWh meter is marked as broken, but its energy cannot be estimated: ${r.hUnknown ? 'the hours meter has no usable value that day' : 'no tank level gives the diesel used, and this generator has too few good readings to know its usual output. Enter the tank level, or a usual kW on the broken meter in Settings'}. It gets no diesel share that day.`, tk);
+        else if ((r.kUnknown && !r.oddK) || (r.hUnknown && !r.oddH)) add('warn', 'Meter missing', r.date, r.gen.name, `${r.kUnknown ? 'kWh' : 'Hours'} meter was not entered${r.kUnknown ? ': this generator gets no diesel share that day' : ''}.`, tk);
         if (r.tank && !r.tankDay) add('warn', 'No tank level', r.date, r.gen.name, 'Generator meters entered, but no tank level on or after that day: diesel cannot be worked out yet.', tk);
         else if (r.spread) add('warn', 'No tank level', r.date, r.gen.name, `No tank level that day: its diesel is worked out with the level of ${r.tankDay.date}.`, tk);
         if (r.status && r.status.k === 'bad') add('warn', 'Efficiency', r.date, r.gen.name, `${r.eff.toFixed(2)} kWh per litre: ${r.status.t.toLowerCase()}.`, tk);
@@ -417,9 +450,9 @@ window.Calc = (function () {
       return codes.map((code) => { const r = report(code); return { code, ...r.tot, costPerKwh: r.tot.kwh > 0 && r.tot.cost != null ? r.tot.cost / r.tot.kwh : null, start: r.sites.map((s) => s.cycle.start_date).sort()[0] }; });
     }
 
-    return { E, tanks, gens, cycles, codes, cycleFor, isOff, rows, tankDays, stock, health, report, tankStatus, checks, cycleCompare, alerts };
+    return { E, tanks, gens, cycles, codes, cycleFor, isOff, usualKw, rows, tankDays, stock, health, report, tankStatus, checks, cycleCompare, alerts };
   }
 
   const isSunday = (date) => new Date(date + 'T00:00:00Z').getUTCDay() === 0;
-  return { build, effStatus, isSunday, addDays, dayDiff, overlap, SERVICE_TYPES, IDLE_RATE };
+  return { build, effStatus, isSunday, addDays, dayDiff, overlap, SERVICE_TYPES, IDLE_RATE, SITE_KWH_PER_L };
 })();
