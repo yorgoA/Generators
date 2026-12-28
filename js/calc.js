@@ -31,7 +31,8 @@ window.Calc = (function () {
     const gens = db.entities.filter((e) => e.category === 'generator').sort((a, b) => a.name.localeCompare(b.name));
     const cycles = [...db.cycles].sort((a, b) => (a.start_date < b.start_date ? -1 : 1));
     const offDays = new Set((db.days_off || []).map((d) => d.tank_id + '|' + d.date)); // days when no reading was taken, on purpose
-    const isOff = (tankId, date) => offDays.has(tankId + '|' + date);
+    const isOff = (tankId, date) => isSunday(date) || // every Sunday is a day off, nothing to mark
+       offDays.has(tankId + '|' + date);
     const cycleFor = (tankId, date) =>
       cycles.find((c) => c.tank_id === tankId && c.start_date <= date && (!c.end_date || c.end_date >= date)) || null;
 
@@ -367,5 +368,6 @@ window.Calc = (function () {
     return { E, tanks, gens, cycles, codes, cycleFor, isOff, rows, tankDays, stock, health, report, tankStatus, checks, cycleCompare, alerts };
   }
 
-  return { build, effStatus, addDays, dayDiff, overlap, SERVICE_TYPES, IDLE_RATE };
+  const isSunday = (date) => new Date(date + 'T00:00:00Z').getUTCDay() === 0;
+  return { build, effStatus, isSunday, addDays, dayDiff, overlap, SERVICE_TYPES, IDLE_RATE };
 })();
