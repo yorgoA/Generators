@@ -191,6 +191,13 @@ d.deliveries.push({ id: 'p', date: '2026-03-03', tank_id: 'T', liters: 500, pric
 x = Calc.build(d);
 near('Truck before the reading, past day: 800 L', x.tankDays.find((q) => q.date === '2026-03-03').consumed, 800);
 near('Truck before the reading, past day: next day 800 L', x.tankDays.find((q) => q.date === '2026-03-04').consumed, 800);
+// Two late trucks in a row, the second after a day off (Mrah Ghanem, 19 and 21 Dec 2026)
+d = mk(); L(d, '2026-03-12', 4588); L(d, '2026-03-13', 3614); L(d, '2026-03-14', 2640); L(d, '2026-03-16', 2299); L(d, '2026-03-17', 4881); L(d, '2026-03-18', 3947);
+d.deliveries.push({ id: 'p', date: '2026-03-14', tank_id: 'T', liters: 1500, price_per_liter: 1 }, { id: 'q', date: '2026-03-16', tank_id: 'T', liters: 3610, price_per_liter: 1 });
+x = Calc.build(d);
+near('Two late trucks: first day 974 L, not 2474', x.tankDays.find((q) => q.date === '2026-03-14').consumed, 974);
+near('Two late trucks: two days after 1841 L, not 341', x.tankDays.find((q) => q.date === '2026-03-16').consumed, 1841);
+near('Two late trucks: then 1028 L', x.tankDays.find((q) => q.date === '2026-03-17').consumed, 1028);
 
 // Delivery already inside the first level of the first cycle is not counted twice
 d = mk(); L(d, '2026-03-01', 7500); L(d, '2026-03-02', 7000);
