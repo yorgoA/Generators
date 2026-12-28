@@ -191,6 +191,31 @@ d.deliveries.push({ id: 'p', date: '2026-03-03', tank_id: 'T', liters: 500, pric
 x = Calc.build(d);
 near('Truck before the reading, past day: 800 L', x.tankDays.find((q) => q.date === '2026-03-03').consumed, 800);
 near('Truck before the reading, past day: next day 800 L', x.tankDays.find((q) => q.date === '2026-03-04').consumed, 800);
+// Two late trucks in a row, the second after a day off (Mrah Ghanem, 19 and 21 Dec 2026)
+d = mk(); L(d, '2026-03-12', 4588); L(d, '2026-03-13', 3614); L(d, '2026-03-14', 2640); L(d, '2026-03-16', 2299); L(d, '2026-03-17', 4881); L(d, '2026-03-18', 3947);
+d.deliveries.push({ id: 'p', date: '2026-03-14', tank_id: 'T', liters: 1500, price_per_liter: 1 }, { id: 'q', date: '2026-03-16', tank_id: 'T', liters: 3610, price_per_liter: 1 });
+x = Calc.build(d);
+near('Two late trucks: first day 974 L, not 2474', x.tankDays.find((q) => q.date === '2026-03-14').consumed, 974);
+near('Two late trucks: two days after 1841 L, not 341', x.tankDays.find((q) => q.date === '2026-03-16').consumed, 1841);
+near('Two late trucks: then 1028 L', x.tankDays.find((q) => q.date === '2026-03-17').consumed, 1028);
+
+// A generator not read one day: its next kWh reading holds two days and is spread over them
+d = mk(); ['01', '02', '03', '04', '05'].forEach((dd, i) => { L(d, '2026-03-' + dd, 10000 - 1000 * i); R(d, '2026-03-' + dd, 'A', 10 * i, 2000 * i); if (dd !== '03') R(d, '2026-03-' + dd, 'B', 10 * i, 1500 * i); });
+x = Calc.build(d);
+const rowOf = (g, date) => x.rows.find((r) => r.gen.id === g && r.date === date);
+near('Skipped day: the generator that was read gets its share only, not the whole tank', rowOf('A', '2026-03-03').fuel, 571.43, 0.01);
+near('Skipped day: its kWh/L stays 3.5, not 2.0', rowOf('A', '2026-03-03').eff, 3.5);
+near('Skipped day: next reading takes the diesel of both days', rowOf('B', '2026-03-04').fuel, 857.14, 0.01);
+near('Skipped day: next reading 3.5 kWh/L, not 5.0', rowOf('B', '2026-03-04').eff, 3.5);
+near('Skipped day: the other generator the day after, 3.5 too', rowOf('A', '2026-03-04').eff, 3.5);
+near('Skipped day: kWh of the tank day include the spread part', x.tankDays.find((q) => q.date === '2026-03-03').kwh, 3500);
+near('Skipped day: all the diesel is shared', x.rows.reduce((t, r) => t + (r.fuel || 0), 0), 4000);
+// The only generator of the tank not read one day: that day's diesel is no longer left to nobody
+d = mk(); ['01', '02', '03', '04', '05'].forEach((dd, i) => { L(d, '2026-03-' + dd, 10000 - 1000 * i); if (dd !== '03') R(d, '2026-03-' + dd, 'A', 10 * i, 3500 * i); });
+x = Calc.build(d);
+near('Skipped day, one generator: 2000 L for the two days', x.rows.find((r) => r.date === '2026-03-04').fuel, 2000);
+near('Skipped day, one generator: 3.5 kWh/L, not 7.0', x.rows.find((r) => r.date === '2026-03-04').eff, 3.5);
+near('Skipped day, one generator: the day without reading shows its kWh', x.tankDays.find((q) => q.date === '2026-03-03').kwh, 3500);
 
 // Delivery already inside the first level of the first cycle is not counted twice
 d = mk(); L(d, '2026-03-01', 7500); L(d, '2026-03-02', 7000);

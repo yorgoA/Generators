@@ -38,10 +38,11 @@ window.Calc = (function () {
 
     // ---- Tank, reading by reading -------------------------------------------
     // consumed = previous level + deliveries in between - this level.
-    // A delivery dated on a reading day normally counts before that reading. If the
-    // next interval only makes sense with it, or if counting it after the reading
-    // fits the tank's usual consumption better, the truck came after the reading:
-    // the delivery is moved to the next interval.
+    // A delivery dated on a reading day normally counts before that reading, but the
+    // truck may have come after it: the delivery then belongs to the next interval.
+    // "Before or after" is chosen for all of a tank's deliveries together, so that no
+    // interval goes negative and each one stays as close as possible to what the tank
+    // usually burns per day. Two late trucks in a row are then both seen.
     const tankDays = [];
     const daysOfTank = new Map(); // tank id -> days, oldest first
     for (const t of tanks) {
@@ -55,37 +56,50 @@ window.Calc = (function () {
         else if (rs[i].date === d.date) same[i] += Number(d.liters) || 0;
         else before[i] += Number(d.liters) || 0;
       }
-      const days = [];
-      let carry = 0;
-      for (let i = 0; i < rs.length; i++) {
-        const r = rs[i], prev = rs[i - 1];
-        let delivered = before[i] + same[i] + carry, shifted = false;
-        carry = 0;
-        if (prev && same[i] > 0) {
-          const s = same[i], level = Number(r.diesel_level), next = rs[i + 1];
-          const without = Number(prev.diesel_level) + delivered - s - level;
-          const nextWithout = next ? level + before[i + 1] + same[i + 1] - Number(next.diesel_level) : null;
-          // What this tank usually burns per day: median of its last 7 intervals.
-          const rates = days.filter((d) => d.consumed > 0 && d.days > 0).slice(-7).map((d) => d.consumed / d.days).sort((a, b) => a - b);
-          const rate = rates.length ? rates[rates.length >> 1] : null;
-          let after;
-          if (nextWithout != null && nextWithout < 0) after = true; // the next interval is impossible without it
-          else if (rate == null) after = !next && level <= Number(prev.diesel_level); // no history: a level that did not rise
-          else { // both readings are possible: keep the one closest to the usual consumption
-            const u1 = rate * dayDiff(prev.date, r.date);
-            let costBefore = Math.abs(without + s - u1), costAfter = Math.abs(without - u1);
-            if (next) { const u2 = rate * dayDiff(r.date, next.date); costBefore += Math.abs(nextWithout - u2); costAfter += Math.abs(nextWithout + s - u2); }
-            after = costAfter < costBefore;
-          }
-          if (without >= 0 && after) { delivered -= s; carry = s; shifted = true; }
+      const n = rs.length, L = rs.map((r) => Number(r.diesel_level));
+      const span = (i) => dayDiff(rs[i - 1].date, rs[i].date);
+      // Usual litres per day around reading i: median of the 7 nearest earlier intervals
+      // that no same-day delivery touches (later ones when there is none earlier).
+      const clean = [];
+      for (let i = 1; i < n; i++) {
+        const used = L[i - 1] + before[i] - L[i];
+        if (!same[i] && !same[i - 1] && used > 0 && span(i) > 0) clean.push({ i, rate: used / span(i) });
+      }
+      const rateAt = (i) => {
+        let near = clean.filter((c) => c.i < i).slice(-7);
+        if (!near.length) near = clean.slice(0, 7);
+        const v = near.map((c) => c.rate).sort((a, b) => a - b);
+        return v.length ? v[v.length >> 1] : null;
+      };
+      // late[i] = 1 when the delivery of reading day i came after the reading.
+      // cost[i][x]: best total up to interval i, with late[i] = x.
+      const used = (i, xp, x) => L[i - 1] + before[i] + (xp ? same[i - 1] : 0) + (x ? 0 : same[i]) - L[i];
+      const late = new Array(n).fill(0), from = [];
+      let cost = [0, Infinity];
+      for (let i = 1; i < n; i++) {
+        const rate = rateAt(i), next = [Infinity, Infinity], back = [0, 0];
+        for (let x = 0; x <= (same[i] > 0 ? 1 : 0); x++) for (let xp = 0; xp <= 1; xp++) {
+          if (cost[xp] === Infinity) continue;
+          const u = used(i, xp, x);
+          let c = cost[xp] + (u < 0 ? 1e9 - u : rate != null ? Math.abs(u - rate * span(i)) : 0) + (x ? 1e-6 : 0); // a tie counts it before
+          // Latest reading, no history to compare with: a level that did not rise means the truck came after.
+          if (rate == null && i === n - 1 && !x && same[i] > 0 && L[i] <= L[i - 1]) c += 1e-3;
+          if (c < next[x]) { next[x] = c; back[x] = xp; }
         }
-        const day = { id: r.id, date: r.date, tank: t, cycle: cycleFor(t.id, r.date), level: Number(r.diesel_level),
-          delivered: prev ? delivered : 0, shifted,
-          consumed: prev ? Number(prev.diesel_level) + delivered - Number(r.diesel_level) : null,
-          days: prev ? dayDiff(prev.date, r.date) : null, kwh: 0, hours: 0, raw: r };
+        cost = next; from[i] = back;
+      }
+      if (n > 1) { let x = cost[1] < cost[0] ? 1 : 0; for (let i = n - 1; i >= 1; i--) { late[i] = x; x = from[i][x]; } }
+      const days = [];
+      for (let i = 0; i < n; i++) {
+        const r = rs[i], prev = rs[i - 1];
+        const delivered = prev ? before[i] + (late[i - 1] ? same[i - 1] : 0) + (late[i] ? 0 : same[i]) : 0;
+        const day = { id: r.id, date: r.date, tank: t, cycle: cycleFor(t.id, r.date), level: L[i],
+          delivered, shifted: !!late[i],
+          consumed: prev ? L[i - 1] + delivered - L[i] : null,
+          days: prev ? span(i) : null, kwh: 0, hours: 0, raw: r };
         days.push(day); tankDays.push(day);
       }
-      if (days.length) days[days.length - 1].pending = pending + carry;
+      if (n) days[n - 1].pending = pending + (late[n - 1] ? same[n - 1] : 0);
       daysOfTank.set(t.id, days);
     }
 
@@ -127,7 +141,7 @@ window.Calc = (function () {
         const tankId = r.tank_id || g.linked_tank_id; // the tank it was feeding from on that day
         const row = {
           id: r.id, date: r.date, gen: g, tank: E.get(tankId) || null, cycle: tankId ? cycleFor(tankId, r.date) : null,
-          hours: h, kwh: k, workH, workK, resetH, resetK, gapDays, kUnknown: !!K.unknown, hUnknown: !!H.unknown, oddH: H.odd ? H : null, oddK: K.odd ? K : null,
+          hours: h, kwh: k, workH, workK, resetH, resetK, gapDays, kDays: K.days || null, hDays: H.days || null, kUnknown: !!K.unknown, hUnknown: !!H.unknown, oddH: H.odd ? H : null, oddK: K.odd ? K : null,
           notes: r.notes, by: r.created_by, fuel: null, eff: null, status: null, tankDay: null, spread: false, raw: r,
         };
         rows.push(row); mine.push(row);
@@ -154,27 +168,51 @@ window.Calc = (function () {
     // An interval runs from one tank level to the next, so a day without a tank level
     // is not lost: its kWh and hours are counted with the next level entered.
     // Idle generators (no kWh) get 15 L/h; the rest is split by kWh produced.
+    // A kWh reading that comes after days without a usable one holds the energy of all
+    // those days: it is spread evenly over them, so each tank interval it covers gets
+    // its part and gives the generator its share of that interval's diesel.
     for (const t of tanks) {
       const days = daysOfTank.get(t.id) || [];
       const mine = rows.filter((r) => r.tank && r.tank.id === t.id).sort(byDate);
+      const groups = days.map(() => []), parts = days.map(() => []);
       let p = 0;
-      days.forEach((day, i) => {
-        const grp = [];
-        while (p < mine.length && mine[p].date <= day.date) grp.push(mine[p++]);
-        for (const r of grp) { r.tankDay = day; r.spread = r.date !== day.date; }
-        day.kwh = sum(grp, 'workK'); day.hours = sum(grp, 'workH'); day.kwhEst = sum(grp.filter((r) => r.kEstimated), 'workK');
-        if (i === 0 || day.consumed == null || day.consumed <= 0) return;
-        const idle = grp.filter((r) => !r.kUnknown && r.workK <= 0);
-        const working = grp.filter((r) => r.workK > 0);
-        const remaining = Math.max(0, day.consumed - sum(idle, (r) => r.workH * IDLE_RATE));
-        const workKwh = sum(working, 'workK');
-        for (const r of idle) r.fuel = r.workH > 0 ? r.workH * IDLE_RATE : 0;
-        for (const r of working) {
-          r.fuel = (r.workK / workKwh) * remaining;
-          r.eff = r.fuel > 0 ? r.workK / r.fuel : null;
-          r.status = effStatus(r.eff);
+      days.forEach((day, j) => {
+        while (p < mine.length && mine[p].date <= day.date) groups[j].push(mine[p++]);
+        day.kwh = 0; day.kwhEst = 0; day.hours = sum(groups[j], 'workH');
+      });
+      days.forEach((day, j) => {
+        for (const r of groups[j]) {
+          r.tankDay = day; r.spread = r.date !== day.date;
+          if (!(r.workK > 0)) continue;
+          const span = Math.max(1, (r.kEstimated ? r.hDays : r.kDays) || 1), start = addDays(r.date, -span);
+          r.kSpan = 0;
+          for (let i = j; i >= 0; i--) {
+            const lo = i > 0 ? days[i - 1].date : null, from = lo && lo > start ? lo : start;
+            const ov = dayDiff(from, i === j ? r.date : days[i].date);
+            if (ov > 0) {
+              const k = (r.workK * ov) / span;
+              parts[i].push({ r, k }); r.kSpan++;
+              days[i].kwh += k; if (r.kEstimated) days[i].kwhEst += k;
+            }
+            if (!lo || lo <= start) break;
+          }
         }
       });
+      days.forEach((day, i) => {
+        if (i === 0 || day.consumed == null || day.consumed <= 0) return;
+        const idle = groups[i].filter((r) => !r.kUnknown && r.workK <= 0);
+        const remaining = Math.max(0, day.consumed - sum(idle, (r) => r.workH * IDLE_RATE));
+        const workKwh = sum(parts[i], 'k');
+        for (const r of idle) r.fuel = r.workH > 0 ? r.workH * IDLE_RATE : 0;
+        for (const { r, k } of parts[i]) {
+          r.fuel = (r.fuel || 0) + (k / workKwh) * remaining;
+          r.kFuelled = (r.kFuelled || 0) + k; // the part of its kWh that falls in an interval with a known consumption
+        }
+      });
+      for (const r of mine) if (r.workK > 0 && r.fuel != null) {
+        r.eff = r.fuel > 0 ? r.kFuelled / r.fuel : null;
+        r.status = effStatus(r.eff);
+      }
     }
     rows.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.gen.name.localeCompare(b.gen.name)));
     tankDays.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.tank.name.localeCompare(b.tank.name)));
@@ -262,7 +300,7 @@ window.Calc = (function () {
       const priceOf = new Map(sites.map((s) => [s.tank.id, s.price]));
       const perGen = gens.map((g) => {
         const rs = rows.filter((r) => r.gen.id === g.id && r.cycle && r.cycle.code === code);
-        const kwh = sum(rs, 'workK'), fuel = sum(rs, 'fuel'), kwhFuelled = sum(rs.filter((r) => r.fuel != null), 'workK');
+        const kwh = sum(rs, 'workK'), fuel = sum(rs, 'fuel'), kwhFuelled = sum(rs.filter((r) => r.fuel != null), (r) => (r.kFuelled != null ? r.kFuelled : r.workK));
         const price = rs.length && rs[0].tank ? priceOf.get(rs[0].tank.id) : null;
         return { gen: g, days: rs.length, hours: sum(rs, 'workH'), kwh, kwhEstimated: sum(rs.filter((r) => r.kEstimated), 'workK'), fuel, eff: fuel > 0 ? kwhFuelled / fuel : null, cost: price == null ? null : fuel * price };
       }).filter((x) => x.days > 0);
