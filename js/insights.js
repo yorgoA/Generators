@@ -283,20 +283,24 @@
   A.csv = () => {
     const route = location.hash.slice(1) || 'dashboard';
     if (route === 'readings') { S.f.limit = 1e9; render(); }
-    const q = (v) => (/[",\n;]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v);
+    // Cells are separated by tabs and the file is written in UTF-16: the one form Excel splits into columns whatever the
+    // computer's region. With commas, an Excel set to a region that writes 1,5 for 1.5 puts the whole line in one cell.
+    const q = (v) => (/["\n\t]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v);
     const safe = (v) => (/^[=+\-@\t]/.test(v) ? "'" + v : v); // never let a cell run as a formula in Excel
     const lines = [];
     // Checks: every line of the filter (not only the 300 on screen), the values typed that day, and an empty Fix column to fill.
-    if (route === 'checks') [CHECK_COLS, ...checkRows()].forEach((r) => lines.push(r.map((v, n) => q(n > 6 && n < 19 && /^-?[\d.]+$/.test(v) ? v : safe(v))).join(',')));
+    if (route === 'checks') [CHECK_COLS, ...checkRows()].forEach((r) => lines.push(r.map((v, n) => q(n > 6 && n < 19 && /^-?[\d.]+$/.test(v) ? v : safe(v))).join('\t')));
     else document.querySelectorAll('main table').forEach((tb, n, all) => {
       if (all.length > 1) { const h = tb.closest('.card') && tb.closest('.card').querySelector('h2'); lines.push('', q(h ? h.textContent : 'Table ' + (n + 1))); }
       tb.querySelectorAll('tr').forEach((tr) => {
         const cells = [...tr.children].filter((td) => !td.classList.contains('act') && !(td.tagName === 'TH' && !td.textContent.trim() && td === tr.lastElementChild));
-        lines.push(cells.map((td) => { let v = td.textContent.replace(/\s+/g, ' ').trim(); if (td.classList.contains('num')) v = v.replace(/[$,≈]/g, '').replace(/ [+-]\d+%$/, '').replace(/^–$/, ''); else v = safe(v); return q(v); }).join(','));
+        lines.push(cells.map((td) => { let v = td.textContent.replace(/\s+/g, ' ').trim(); if (td.classList.contains('num')) v = v.replace(/[$,≈]/g, '').replace(/ [+-]\d+%$/, '').replace(/^–$/, ''); else v = safe(v); return q(v); }).join('\t'));
       });
     });
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv' }));
+    const text = '\ufeff' + lines.join('\r\n'), u16 = new Uint8Array(text.length * 2);
+    for (let n = 0; n < text.length; n++) { const c = text.charCodeAt(n); u16[2 * n] = c & 255; u16[2 * n + 1] = c >> 8; }
+    a.href = URL.createObjectURL(new Blob([u16], { type: 'text/csv;charset=utf-16le' }));
     a.download = `generators-${route}-${today()}.csv`; a.click(); URL.revokeObjectURL(a.href);
     toast('CSV downloaded');
   };
