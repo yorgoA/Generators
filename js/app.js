@@ -150,6 +150,9 @@
     const editing = isMgr() && st.edit === `${st.date}|${st.tank}`;
     const sent = (x) => `<span class="pill ok">Submitted</span>${x.created_by ? ` <span class="small muted">by ${esc(x.created_by)}</span>` : ''}`;
     const readingOf = (g) => S.db.generator_readings.find((x) => x.date === st.date && x.generator_id === g.id);
+    // A kWh meter the manager marked as broken: whoever enters the day is told its value is expected to look wrong.
+    const brokenNote = (g) => ((S.db.meter_faults || []).some((f) => f.generator_id === g.id && f.start_date <= st.date && (!f.repaired_on || st.date < f.repaired_on))
+      ? '<div class="small" style="margin-top:4px"><span class="pill warn">kWh meter broken</span> Enter what it shows: its energy is estimated.</div>' : '');
     const anySent = !!tr || gens.some(readingOf);
     const allSent = !editing && !!tr && gens.length > 0 && gens.every(readingOf);
     const val = (key, saved, existing) => { const d = S.draft[`${st.date}|${st.tank}|${key}`]; return !locked(existing) && d !== undefined ? d : saved == null ? '' : saved; };
@@ -174,11 +177,11 @@
       <h2 style="margin-top:18px">Generators</h2>
       ${gens.map((g) => {
         const r = readingOf(g);
-        if (r && !editing) return `<div class="entry-gen sent"><div class="name">${esc(g.name)}<small>${sent(r)}${r.notes ? `<br>${esc(r.notes)}` : ''}</small></div>
+        if (r && !editing) return `<div class="entry-gen sent"><div class="name">${esc(g.name)}<small>${sent(r)}${r.notes ? `<br>${esc(r.notes)}` : ''}</small>${brokenNote(g)}</div>
           <div><label>Hours meter</label><b>${fmt(r.hours_reading, 2)}</b></div><div><label>kWh meter</label><b>${fmt(r.kwh_reading, 1)}</b></div></div>`;
         const list = S.db.generator_readings.filter((x) => x.generator_id === g.id);
         const pH = before(list.filter((x) => x.hours_reading != null)), pK = before(list.filter((x) => x.kwh_reading != null));
-        return `<div class="entry-gen"><div class="name">${esc(g.name)}<small>${g.capacity_kw ? 'Capacity ' + fmt(g.capacity_kw) : ''}${r ? ` · entered${r.created_by ? ' by ' + esc(r.created_by) : ''}` : ''}</small>
+        return `<div class="entry-gen"><div class="name">${esc(g.name)}<small>${g.capacity_kw ? 'Capacity ' + fmt(g.capacity_kw) : ''}${r ? ` · entered${r.created_by ? ' by ' + esc(r.created_by) : ''}` : ''}</small>${brokenNote(g)}
             <input type="text" aria-label="Notes for ${esc(g.name)}" placeholder="Notes (optional)" data-e="n:${g.id}" value="${esc(val('n:' + g.id, r && r.notes, r))}" style="margin-top:6px"${locked(r) ? ' disabled' : ''}></div>
           ${field('h:' + g.id, 'Hours meter', r && r.hours_reading, r, pH, pH && pH.hours_reading, 'h', 'meter')}
           ${field('k:' + g.id, 'kWh meter', r && r.kwh_reading, r, pK, pK && pK.kwh_reading, 'kWh', 'meter')}</div>`;
@@ -264,7 +267,7 @@
     <div class="card"><div class="tw" style="border-top:0;margin-top:-16px"><table><thead><tr><th>Date</th><th>Cycle</th><th>Generator</th><th class="num">Hours meter</th><th class="num">Working h</th><th class="num">kWh meter</th><th class="num">Working kWh</th><th class="num">Tank level</th><th class="num">Tank used</th><th class="num">Diesel share</th><th class="num">kWh/L</th><th>Status</th><th>Notes</th>${isMgr() ? '<th></th>' : ''}</tr></thead>
     <tbody>${empty.map((g) => `<tr><td>–</td><td>–</td><td>${esc(g.name)}</td><td colspan="${isMgr() ? 11 : 10}"><span class="pill missing">No reading entered yet</span> <a class="noprint" href="#entry" data-act="go-entry" data-id="${g.linked_tank_id}">Open Daily entry</a></td></tr>`).join('')}${rows.map((r) => {
       const d = r.tankDay;
-      const flag = r.kEstimated ? '<span class="pill warn">kWh estimated from hours</span>' : r.oddH || r.oddK ? '<span class="pill bad">Meter value not counted</span>' : r.resetH || r.resetK ? '<span class="pill warn">Meter restarted</span>' : d && d.consumed != null && d.consumed < 0 ? '<span class="pill warn">Level rose: delivery missing?</span>' : !d ? '<span class="pill missing">No tank level</span>' : pill(r.status) + (r.kSpan > 1 ? ` <span class="small muted">kWh of ${r.kDays} days</span>` : '');
+      const flag = r.kBroken ? `<span class="pill warn">kWh meter broken: ${r.kFromDiesel ? 'estimated from the diesel' : r.kEstimated ? 'estimated from hours' : r.kUnknown ? 'cannot be estimated' : 'did not run'}</span>` : r.kEstimated ? '<span class="pill warn">kWh estimated from hours</span>' : r.oddH || r.oddK ? '<span class="pill bad">Meter value not counted</span>' : r.resetH || r.resetK ? '<span class="pill warn">Meter restarted</span>' : d && d.consumed != null && d.consumed < 0 ? '<span class="pill warn">Level rose: delivery missing?</span>' : !d ? '<span class="pill missing">No tank level</span>' : pill(r.status) + (r.kSpan > 1 ? ` <span class="small muted">kWh of ${r.kDays} days</span>` : '');
       return `<tr><td>${fdate(r.date)}</td><td>${esc(r.cycle ? r.cycle.code : '–')}</td><td>${esc(r.gen.name)}</td><td class="num">${fmt(r.hours, 2)}</td><td class="num">${fmt(r.workH, 2)}</td><td class="num">${fmt(r.kwh, 1)}</td><td class="num">${r.kEstimated ? '≈ ' : ''}${fmt(r.workK, 1)}</td>
         <td class="num">${d ? fmt(d.level) : '–'}</td><td class="num">${d ? fmt(d.consumed) : '–'}</td><td class="num">${fmt(r.fuel, 1)}</td><td class="num">${fmt(r.eff, 2)}</td><td>${flag}</td><td class="small">${esc(r.notes)}</td>
         ${isMgr() ? `<td class="act"><button class="ghost" data-act="edit-reading" data-id="${r.id}">Edit</button><button class="ghost danger" data-act="del-reading" data-id="${r.id}">Delete</button></td>` : ''}</tr>`;
@@ -370,7 +373,7 @@
       <div class="tw"><table><thead><tr><th>Name</th><th>Type</th><th>Linked tank</th><th class="num">Capacity</th><th class="num">Oil (h)</th><th class="num">Marwaha (h)</th><th class="num">Sebabet (h)</th><th>Active</th><th></th></tr></thead>
       <tbody>${[...c.tanks, ...c.gens].map((e) => `<tr><td><b>${esc(e.name)}</b></td><td>${e.category === 'tank' ? 'Tank' : 'Generator'}</td><td>${esc((c.E.get(e.linked_tank_id) || {}).name)}</td><td class="num">${e.capacity_kw ? fmt(e.capacity_kw) : e.capacity_l ? fmt(e.capacity_l) + ' L' : ''}</td>
         ${e.category === 'generator' ? `<td class="num">${fmt(e.oil_interval_h)}</td><td class="num">${fmt(e.marwaha_interval_h)}</td><td class="num">${fmt(e.sebabet_interval_h)}</td>` : '<td></td><td></td><td></td>'}
-        <td>${e.active === false ? '<span class="pill missing">Off</span>' : '<span class="pill ok">Yes</span>'}</td><td class="act"><button class="ghost" data-act="edit-entity" data-id="${e.id}">Edit</button><button class="ghost danger" data-act="del-entity" data-id="${e.id}">Delete</button></td></tr>`).join('') || '<tr><td colspan="9" class="empty">Nothing yet.</td></tr>'}</tbody></table></div></div>`;
+        <td>${e.active === false ? '<span class="pill missing">Off</span>' : '<span class="pill ok">Yes</span>'}</td><td class="act"><button class="ghost" data-act="edit-entity" data-id="${e.id}">Edit</button><button class="ghost danger" data-act="del-entity" data-id="${e.id}">Delete</button></td></tr>`).join('') || '<tr><td colspan="9" class="empty">Nothing yet.</td></tr>'}</tbody></table></div></div>${X.faults ? X.faults() : ''}`;
     if (tab === 'cycles') body = `<div class="card"><div class="head" style="margin-bottom:12px"><h2 style="margin:0">Cycles</h2><span class="sp"></span><button class="primary" data-act="add-cycle">+ New cycle</button></div>
       <div class="tw"><table><thead><tr><th>Cycle</th><th>Tank</th><th>Month</th><th>Start</th><th>End</th><th>Status</th><th></th></tr></thead>
       <tbody>${[...c.cycles].reverse().map((x) => `<tr><td><b>${esc(x.code)}</b></td><td>${esc((c.E.get(x.tank_id) || {}).name)}</td><td>${esc(x.month)} ${esc(x.year)}</td><td>${fdate(x.start_date)}</td><td>${fdate(x.end_date)}</td><td><span class="pill ${x.status === 'Open' ? 'ok' : 'missing'}">${esc(x.status)}</span></td>

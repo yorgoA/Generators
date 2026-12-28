@@ -16,6 +16,7 @@ insert into flags (message) values ('meter looks wrong') returning status;
 insert into days_off (date,tank_id,created_by) values (current_date - 1,'00000000-0000-0000-0000-000000000001','boss@x.com') returning 'day_off_by=' || created_by;
 \echo 'employee update / delete (expect UPDATE 0, DELETE 0):'
 insert into check_reviews (key,verdict) values ('Efficiency|2026-01-01|Gen A|','normal');
+insert into meter_faults (generator_id,start_date) values ('00000000-0000-0000-0000-000000000002',current_date - 3);
 delete from days_off;
 select 'days_off_after_employee_delete=' || count(*) from days_off;
 update generator_readings set hours_reading = 99;
@@ -65,6 +66,9 @@ insert into check_reviews (key,verdict) values ('Efficiency|2026-01-01|Gen A|','
 update check_reviews set note='meter replaced' returning 'check_note=' || note;
 update check_reviews set verdict='edit' returning 'check_answer_now=' || verdict;
 insert into check_reviews (key,verdict) values ('k2','maybe');
+insert into meter_faults (generator_id,start_date) values ('00000000-0000-0000-0000-000000000002',current_date - 3) returning 'meter_broken_by=' || created_by;
+insert into meter_faults (generator_id,start_date,repaired_on) values ('00000000-0000-0000-0000-000000000002',current_date - 3,current_date - 5);
+update meter_faults set repaired_on = current_date returning 'meter_repaired=' || (repaired_on is not null);
 select actor, action, table_name, old_data->>'hours_reading' as old_h, new_data->>'hours_reading' as new_h from audit_log order by id;
 
 \echo 'overlapping cycles (expect 1 error):'

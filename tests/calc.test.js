@@ -272,6 +272,59 @@ x = Calc.build(d);
 is('Typing mistake: not estimated', !!x.rows.find((q) => q.date === '2026-03-09').kEstimated, false);
 near('Typing mistake: total stays the real 18000 (3000 to 21000)', kw(d, 'A'), 18000);
 
+// ---- kWh meter marked as broken from a day until its repair -------------------
+console.log('-- Broken kWh meter');
+const brokenDb = (fault) => {
+  const q = mk();
+  for (let i = 1; i <= 5; i++) R(q, `2026-03-0${i}`, 'A', 100 + i * 10, 1000 + i * 2000); // 10 h a day at 200 kW
+  R(q, '2026-03-06', 'A', 160, 900000); R(q, '2026-03-07', 'A', 170, 12); R(q, '2026-03-08', 'A', 170, 4000000); // nonsense on the display; it did not run on the 8th
+  R(q, '2026-03-09', 'A', 190, 50); R(q, '2026-03-10', 'A', 200, 2050); // repaired on the 9th: a new meter
+  q.meter_faults = fault ? [{ id: 'f1', generator_id: 'A', start_date: '2026-03-06', ...fault }] : [];
+  return q;
+};
+d = brokenDb({ repaired_on: '2026-03-09' }); x = Calc.build(d);
+const day = (n) => x.rows.find((q) => q.date === `2026-03-${n}` && q.gen.id === 'A');
+near('Broken meter: first broken day is 10 h at its usual 200 kW', day('06').workK, 2000);
+is('Broken meter: marked as estimated', day('06').kEstimated, true);
+near('Broken meter: a day it did not run counts no energy', day('08').workK, 0);
+is('Broken meter: and that day is not a missing meter', day('08').kUnknown, false);
+near('Broken meter: the repair day is estimated too (20 h since the last hours)', day('09').workK, 4000);
+near('Broken meter: the day after the repair is measured again', day('10').workK, 2000);
+is('Broken meter: and is not estimated', !!day('10').kEstimated, false);
+near('Broken meter: total = 8000 before + 8000 estimated + 2000 after', kw(d, 'A'), 18000);
+is('Broken meter: no line left to fix in Checks', x.checks('2026-03-10').filter((q) => /jump|went down|restarted|missing|broken/i.test(q.type)).length, 0);
+is('Broken meter: without the period the same days are to fix', Calc.build(brokenDb(null)).checks('2026-03-10').some((q) => q.sev === 'bad' && q.date === '2026-03-06'), true);
+d = brokenDb({ repaired_on: null, usual_kw: 200 }); x = Calc.build(d); // only 4 good days are left: the figure is given
+near('Still broken: every day since is estimated', kw(d, 'A'), 8000 + 2000 + 2000 + 0 + 4000 + 2000);
+is('Still broken: the last day is estimated', x.rows.find((q) => q.date === '2026-03-10').kEstimated, true);
+d = brokenDb({ repaired_on: '2026-03-09', usual_kw: 150 });
+near('Broken meter: its own usual kW is used when given', Calc.build(d).rows.find((q) => q.date === '2026-03-06').workK, 1500);
+d = brokenDb({ repaired_on: null }); d.generator_readings = d.generator_readings.filter((r) => r.date >= '2026-03-04'); x = Calc.build(d);
+is('Broken meter: too little history to estimate is said in Checks', x.checks('2026-03-10').some((q) => q.type === 'Meter broken' && q.date === '2026-03-06'), true);
+d.meter_faults[0].usual_kw = 200;
+is('Broken meter: a usual kW typed by hand settles it', Calc.build(d).checks('2026-03-10').some((q) => q.type === 'Meter broken'), false);
+
+// With the diesel of the day known, a broken meter is estimated from it: 3.5 kWh per litre for the site
+const dieselDb = (ids) => {
+  const q = mk(); L(q, '2026-03-01', 20000);
+  for (let i = 1; i <= 3; i++) { R(q, `2026-03-0${i}`, 'A', 100 + i * 10, 1000 + i * 2000); R(q, `2026-03-0${i}`, 'B', 100 + i * 5, 1000 + i * 1000); }
+  R(q, '2026-03-04', 'A', 150, 777); R(q, '2026-03-04', 'B', 120, 5000); L(q, '2026-03-02', 19000); L(q, '2026-03-03', 18000); L(q, '2026-03-04', 17000); // A ran 20 h, B 5 h; 1000 L burned
+  q.meter_faults = ids.map((g) => ({ id: 'f' + g, generator_id: g, start_date: '2026-03-04' }));
+  return q;
+};
+const on4 = (q, g) => Calc.build(q).rows.find((r) => r.date === '2026-03-04' && r.gen.id === g);
+d = dieselDb(['A', 'B']);
+near('All meters broken: the site makes 3500 kWh with 1000 L', on4(d, 'A').workK + on4(d, 'B').workK, 3500);
+near('All meters broken: shared by hours (20 h of 25)', on4(d, 'A').workK, 2800);
+near('All meters broken: diesel shared the same way', on4(d, 'A').fuel, 800);
+is('All meters broken: marked as estimated', on4(d, 'B').kEstimated, true);
+d = dieselDb(['A']);
+near('One meter broken: the working one keeps its 1000 kWh', on4(d, 'B').workK, 1000);
+near('One meter broken: it gets the rest of the 3500', on4(d, 'A').workK, 2500);
+is('One meter broken: nothing to fix in Checks', Calc.build(d).checks('2026-03-05').filter((q) => q.sev === 'bad').length, 0);
+d = dieselDb(['A']); d.generator_readings.find((r) => r.id === 'r2026-03-04B').kwh_reading = 9000; // the working meter alone is above 3.5 kWh per litre
+near('One meter broken: never a negative estimate', on4(d, 'A').workK, 0);
+
 // Notifications: a service close or late, a tank under 1,000 L. Nothing for a service never entered.
 {
   const g = { id: 'G', name: 'Gen', category: 'generator', linked_tank_id: 'T', oil_interval_h: 300, marwaha_interval_h: 5000, sebabet_interval_h: 1000, active: true };

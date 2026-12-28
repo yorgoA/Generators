@@ -19,7 +19,7 @@
   const answer = (i) => (i.review === 'normal' ? '<span class="pill ok">Normal</span>' : i.review === 'edit' ? '<span class="pill bad">Needs edit</span>' : '');
   const LABEL = { normal: 'Normal', edit: 'Needs edit' };
   // The button of the answer already given edits its note; the other one changes the answer.
-  const answerBtns = (i) => (!isMgr() ? '' : `${['normal', 'edit'].map((v) => `<button data-act="check-${v}" data-id="${esc(i.key)}">${i.review !== v ? LABEL[v] : i.reviewNote ? 'Edit note' : 'Add note'}</button>`).join('')}${i.review ? `<button class="ghost" data-act="check-undo" data-id="${esc(i.key)}">Undo</button>` : ''}`);
+  const answerBtns = (i) => (!isMgr() ? '' : `${canBreak(i) ? `<button data-act="fault-from-check" data-id="${esc(i.key)}">Meter broken</button>` : ''}${['normal', 'edit'].map((v) => `<button data-act="check-${v}" data-id="${esc(i.key)}">${i.review !== v ? LABEL[v] : i.reviewNote ? 'Edit note' : 'Add note'}</button>`).join('')}${i.review ? `<button class="ghost" data-act="check-undo" data-id="${esc(i.key)}">Undo</button>` : ''}`);
   // The manager's own words on the answer: why it is normal, or what has to be corrected. Shown under the line.
   const noteOf = (i) => (i.review && i.reviewNote ? `<br><span class="small rvnote">Note: ${esc(i.reviewNote)}${i.reviewBy ? ` <span class="muted">· ${esc(i.reviewBy)}</span>` : ''}</span>` : '');
   const save = (i, verdict, note) => (i.reviewId ? Store.update('check_reviews', i.reviewId, { verdict, note }) : Store.insert('check_reviews', { key: i.key, verdict, note }));
@@ -38,6 +38,69 @@
   A['check-normal'] = (key) => review(key, 'normal');
   A['check-edit'] = (key) => review(key, 'edit');
   A['check-undo'] = (key) => review(key, null);
+
+  // ---- Broken kWh meters ---------------------------------------------------------
+  // A meter that shows nonsense until somebody repairs it. The manager says it once, with the first
+  // wrong day; every day until the repair is then estimated from the hours run, and stops coming
+  // up in Checks. What was typed stays as it is.
+  const KWH_KINDS = ['Impossible jump', 'Meter went down', 'Too many kWh', 'kWh without hours', 'Efficiency'];
+  const rowOf = (i) => S.c.rows.find((r) => r.date === i.date && r.gen.name === i.who);
+  function canBreak(i) {
+    if (!isMgr() || !KWH_KINDS.includes(i.type) || /\|Hours$/.test(i.key)) return false;
+    const r = rowOf(i);
+    return !!r && !r.kBroken;
+  }
+  const overlaps = (a, b) => a.start_date < (b.repaired_on || '9999') && b.start_date < (a.repaired_on || '9999');
+  function faultForm(f, preset = {}) {
+    const c = S.c, gid = f ? f.generator_id : preset.generator_id || (c.gens[0] && c.gens[0].id), kw = gid && c.usualKw.get(gid);
+    openForm({ title: f ? 'Broken kWh meter' : 'Mark a kWh meter as broken', submitLabel: f ? 'Save' : 'Mark as broken',
+      note: `From the first wrong day until the repair, the kWh typed are kept but not used. Each day the site is counted at ${Calc.SITE_KWH_PER_L} kWh per litre of diesel burned; what the working meters measured is taken off and the rest goes to the broken ones, by hours run. The employee keeps entering what the meter shows.`,
+      fields: [
+        { name: 'generator_id', label: 'Generator', type: 'select', options: c.gens.map((g) => [g.id, g.name]), value: gid, required: true },
+        { name: 'start_date', label: 'First day with a wrong value', type: 'date', value: f ? f.start_date : preset.start_date || today(), required: true },
+        { name: 'repaired_on', label: 'Repaired on', type: 'date', value: f && f.repaired_on, hint: 'The first day the meter shows a right value again. Leave empty while it is still broken.' },
+        { name: 'usual_kw', label: 'Usual output in kW (optional)', type: 'number', value: f && f.usual_kw, hint: `Only used on a day without a tank level, where the diesel burned is not known: hours run × this figure. Leave empty to use the generator's own usual output${kw ? ` (about ${fmt(kw)} kW for ${c.E.get(gid).name})` : ''}.` },
+        { name: 'note', label: 'Note (optional)', type: 'textarea', value: f && f.note },
+      ],
+      onSubmit: (v) => {
+        if (v.repaired_on && v.repaired_on <= v.start_date) throw new Error('The repair date must be after the first wrong day.');
+        if (v.usual_kw != null && !(v.usual_kw > 0)) throw new Error('The usual output must be above 0.');
+        if ((S.db.meter_faults || []).some((o) => o.generator_id === v.generator_id && (!f || o.id !== f.id) && overlaps(o, v))) throw new Error('This generator already has a broken period on these days: edit that one instead.');
+        return f ? Store.update('meter_faults', f.id, v) : Store.insert('meter_faults', v);
+      } });
+  }
+  const fault = (id) => (S.db.meter_faults || []).find((f) => f.id === id);
+  A['add-fault'] = () => faultForm();
+  A['edit-fault'] = (id) => faultForm(fault(id));
+  A['del-fault'] = (id) => App.del('meter_faults', id, 'broken period');
+  A['repair-fault'] = (id) => { const f = fault(id); openForm({ title: `Meter repaired · ${(S.c.E.get(f.generator_id) || {}).name}`, submitLabel: 'Mark as repaired',
+    note: 'From that day on the kWh typed are used again. That day itself is still estimated: its value is where counting starts again.',
+    fields: [{ name: 'repaired_on', label: 'First day the meter shows a right value again', type: 'date', value: today(), required: true }],
+    onSubmit: (v) => { if (v.repaired_on <= f.start_date) throw new Error('The repair date must be after the first wrong day.'); return Store.update('meter_faults', id, v); } }); };
+  // From a line of Checks: the generator is known, and the first wrong day is the start of the run of values set aside.
+  A['fault-from-check'] = (key) => {
+    const i = issues().find((x) => x.key === key), r = i && rowOf(i);
+    if (!r) return;
+    const rs = S.c.rows.filter((x) => x.gen.id === r.gen.id).sort((a, b) => (a.date < b.date ? -1 : 1));
+    let n = rs.indexOf(r);
+    while (r.oddK && n > 0 && rs[n - 1].oddK) n--;
+    faultForm(null, { generator_id: r.gen.id, start_date: rs[n].date });
+  };
+  X.faults = () => {
+    const c = S.c, list = [...(S.db.meter_faults || [])].sort((a, b) => (a.start_date < b.start_date ? 1 : -1));
+    const line = (f) => {
+      const rs = c.rows.filter((r) => r.kBroken && r.kBroken.id === f.id), kw = Number(f.usual_kw) || c.usualKw.get(f.generator_id);
+      const kwh = rs.reduce((n, r) => n + (r.kEstimated ? r.workK : 0), 0);
+      return `<tr><td><b>${esc((c.E.get(f.generator_id) || {}).name)}</b></td><td>${fdate(f.start_date)}</td><td>${f.repaired_on ? fdate(f.repaired_on) : '<span class="pill warn">Still broken</span>'}</td>
+        <td>${Calc.SITE_KWH_PER_L} kWh per litre <span class="small muted">· without a tank level: ${kw ? `${fmt(kw)} kW ${f.usual_kw ? 'typed' : 'usual'}` : 'no usual kW yet'}</span></td>
+        <td class="num">${rs.length ? `≈ ${fmt(kwh)} kWh <span class="small muted">· ${rs.length} reading${rs.length > 1 ? 's' : ''}</span>` : '–'}</td><td class="small">${esc(f.note)}</td>
+        <td class="act">${f.repaired_on ? '' : `<button data-act="repair-fault" data-id="${f.id}">Mark as repaired</button>`}<button class="ghost" data-act="edit-fault" data-id="${f.id}">Edit</button><button class="ghost danger" data-act="del-fault" data-id="${f.id}">Delete</button></td></tr>`;
+    };
+    return `<div class="card"><div class="head" style="margin-bottom:12px"><h2 style="margin:0">Broken kWh meters</h2><span class="sp"></span><button class="primary" data-act="add-fault">+ Meter broken</button></div>
+      <p class="small muted">When a kWh meter shows wrong values until it is repaired, mark it here once. Every day from the first wrong one until the repair is then estimated from the diesel: the site is counted at ${Calc.SITE_KWH_PER_L} kWh per litre burned (1,000 L make ${fmt(Calc.SITE_KWH_PER_L * 1000)} kWh), the working meters keep what they measured, and the rest is shared between the broken ones by hours run. The values typed are kept and those days leave Checks. Deleting a line brings the typed values back into the calculation.</p>
+      <div class="tw"><table><thead><tr><th>Generator</th><th>Broken since</th><th>Repaired on</th><th>Estimated with</th><th class="num">Estimated so far</th><th>Note</th><th></th></tr></thead>
+      <tbody>${list.map(line).join('') || '<tr><td colspan="7" class="empty">No meter marked as broken.</td></tr>'}</tbody></table></div></div>`;
+  };
 
   NAV.splice(NAV.findIndex((n) => n.id === 'stock'), 0, { id: 'checks', label: 'Checks', mgr: true, icon: 'check', badge: () => { const n = recentBad(); return n ? `<span class="badge">${n}</span>` : ''; } });
 
@@ -252,7 +315,7 @@
   X.reportExtra = () => {
     const cmp = S.c.cycleCompare().sort((a, b) => ((a.start || '') < (b.start || '') ? -1 : 1)).slice(-12);
     const r = S.c.report(S.f.rcode);
-    const est = r.tot.kwhEstimated > 0 ? `<div class="demo-bar">${fmt(r.tot.kwhEstimated)} kWh of this cycle are estimated (marked ≈): on those days a kWh meter value was impossible, so the energy is worked out from the hours run. See Checks for the days concerned.</div>` : '';
+    const est = r.tot.kwhEstimated > 0 ? `<div class="demo-bar">${fmt(r.tot.kwhEstimated)} kWh of this cycle are estimated (marked ≈): on those days a kWh meter value was impossible, so the energy is worked out from the hours run, or the meter was marked as broken, so it is worked out from the diesel burned. See Checks for the days concerned.</div>` : '';
     const note = est + (r.tot.unpricedL > 0 || r.tot.costPartial ? `<div class="demo-bar">${r.tot.costPartial ? 'Fuel cost is incomplete: a site has no delivery price yet. ' : ''}${r.tot.unpricedL > 0 ? `${fmt(r.tot.unpricedL)} L were delivered without a price in this cycle: they are left out of the average price. Add the prices in Deliveries.` : ''}</div>` : '');
     if (cmp.length < 2) return note;
     const delta = (cur, prev, lowerIsBetter) => { if (!prev || !cur) return ''; const p = ((cur - prev) / prev) * 100; if (!isFinite(p) || Math.abs(p) < 0.5) return ''; const good = lowerIsBetter ? p < 0 : p > 0; return ` <span class="delta ${good ? 'up' : 'down'}">${p > 0 ? '+' : ''}${p.toFixed(0)}%</span>`; };
@@ -263,7 +326,7 @@
   };
 
   // ---- Change history (Settings tab) ---------------------------------------------------
-  const TLABEL = { generator_readings: 'Reading', tank_readings: 'Tank level', deliveries: 'Delivery', services: 'Service', cycles: 'Cycle', entities: 'Site / generator', profiles: 'Access', flags: 'Problem report', days_off: 'Day off', check_reviews: 'Check answer' };
+  const TLABEL = { generator_readings: 'Reading', tank_readings: 'Tank level', deliveries: 'Delivery', services: 'Service', cycles: 'Cycle', entities: 'Site / generator', profiles: 'Access', flags: 'Problem report', days_off: 'Day off', check_reviews: 'Check answer', meter_faults: 'Broken meter' };
   X.adminTab = (tab) => {
     if (tab !== 'audit') return null;
     const E = S.c.E, skip = new Set(['created_at', 'id']);

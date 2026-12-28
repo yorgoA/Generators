@@ -136,6 +136,18 @@ create table if not exists check_reviews (       -- a manager's answer to a line
   created_at  timestamptz not null default now()
 );
 
+create table if not exists meter_faults (        -- days when a generator's kWh meter is broken: its energy is estimated from its hours
+  id           uuid primary key default gen_random_uuid(),
+  generator_id uuid not null references entities(id) on delete cascade,
+  start_date   date not null,                      -- first day the meter shows wrong values
+  repaired_on  date,                               -- first day it reads right again; empty while it is still broken
+  usual_kw     numeric check (usual_kw > 0),       -- output to estimate with; empty = the generator's own usual output
+  note         text,
+  created_by   text default app_email(),
+  created_at   timestamptz not null default now(),
+  constraint meter_faults_dates_check check (repaired_on is null or repaired_on > start_date)
+);
+
 alter table check_reviews add column if not exists note text;
 alter table generator_readings add column if not exists tank_id uuid references entities(id);
 do $$ begin
@@ -192,7 +204,7 @@ end $$;
 do $$
 declare t text;
 begin
-  foreach t in array array['tank_readings','generator_readings','deliveries','services','flags','days_off','check_reviews'] loop
+  foreach t in array array['tank_readings','generator_readings','deliveries','services','flags','days_off','check_reviews','meter_faults'] loop
     execute format('drop trigger if exists stamp on %I', t);
     execute format('create trigger stamp before insert on %I for each row execute function stamp_author()', t);
   end loop;
@@ -206,7 +218,7 @@ end $$;
 do $$
 declare t text;
 begin
-  foreach t in array array['profiles','entities','cycles','tank_readings','generator_readings','deliveries','services','flags','days_off','check_reviews'] loop
+  foreach t in array array['profiles','entities','cycles','tank_readings','generator_readings','deliveries','services','flags','days_off','check_reviews','meter_faults'] loop
     execute format('alter table %I enable row level security', t);
     execute format('drop policy if exists read_all on %I', t);
     execute format('drop policy if exists add_rows on %I', t);
@@ -222,7 +234,7 @@ begin
   foreach t in array array['tank_readings','generator_readings','deliveries','services','flags','days_off'] loop
     execute format('create policy add_rows on %I for insert to authenticated with check (app_role() in (''employee'',''manager''))', t);
   end loop;
-  foreach t in array array['profiles','entities','cycles','check_reviews'] loop
+  foreach t in array array['profiles','entities','cycles','check_reviews','meter_faults'] loop
     execute format('create policy add_rows on %I for insert to authenticated with check (app_role() = ''manager'')', t);
   end loop;
 end $$;
@@ -248,6 +260,7 @@ begin
   end if;
   perform set_config('app.skip_audit', '1', true);
   delete from check_reviews where true;
+  delete from meter_faults where true;
   delete from days_off where true;
   delete from flags where true;
   delete from services where true;
@@ -293,6 +306,10 @@ begin
   insert into check_reviews (id, key, verdict, note, created_by, created_at)
   select id, key, verdict, note, coalesce(created_by, 'import'), coalesce(created_at, now())
   from jsonb_populate_recordset(null::check_reviews, coalesce(p -> 'check_reviews', '[]'));
+
+  insert into meter_faults (id, generator_id, start_date, repaired_on, usual_kw, note, created_by, created_at)
+  select id, generator_id, start_date, repaired_on, usual_kw, note, coalesce(created_by, 'import'), coalesce(created_at, now())
+  from jsonb_populate_recordset(null::meter_faults, coalesce(p -> 'meter_faults', '[]'));
 
   n := jsonb_build_object('entities', (select count(*) from entities), 'cycles', (select count(*) from cycles),
     'generator_readings', (select count(*) from generator_readings), 'tank_readings', (select count(*) from tank_readings),
