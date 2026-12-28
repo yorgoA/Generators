@@ -5,7 +5,7 @@ Website replacing the "V2 - Generators Diesel/Kwh" Google Sheet: daily meter rea
 ## What it does
 
 - **Daily entry**: one screen per site and day. Shows the previous meter value, the difference as you type, warns when a meter goes down, and a 14-day strip (manager, monitor) shows which days are complete, incomplete, missing or a day off. An employee sees only today and the days that were missed in the last 30 days; on a missed day they either enter the readings or mark **No reading taken this day** (day off, holiday), which a manager can remove. Saving on a missed day asks for confirmation first, so today's readings are not saved under an older day by mistake. Once a tank level or a generator is saved, an employee sees it as **Submitted** with its values, not as fields again; when the whole site is submitted the Save button is gone. A manager sees the same, with an **Edit** button that brings the fields back to correct a value.
-- **Daily view** (`/daily`, monitor only): one screen made for a phone, look only. Diesel in stock and days left, each site's tank and whether today's readings are entered, the last day entered, what needs attention (diesel to order, services due, missed days, problems reported, entries to fix), the running cycle and the last 7 days. It refreshes itself every 5 minutes. A monitor opening the site lands on it; **Full site** at the bottom goes to the normal screens, and **Daily view** in the menu comes back. Opened through the portal, **All apps** at the top goes back to the portal, to open another app.
+- **Daily view** (`/daily`, manager and monitor): one screen made for a phone, look only. Diesel in stock and days left, each site's tank and whether today's readings are entered, the last day entered, what needs attention (diesel to order, services due, missed days, problems reported, entries to fix), the running cycle and the last 7 days. It refreshes itself every 5 minutes. A monitor opening the site lands on it; a manager opens it with **Phone view** in the menu. **Full site** at the bottom goes to the normal screens, and **Phone view** in the menu comes back. Opened through the portal, **All apps** at the top goes back to the portal, to open another app.
 - **Dashboard**: energy, diesel, efficiency and cost of the current cycle, tank gauge with "days of diesel left", then one card per subject, each opening its page when clicked: **Maintenance** (hours left before the oil, Marwaha and Sebabet change of every generator) opens Health, **Today's readings** (what is entered today, per site and generator) opens Readings and sits alone at the top, above Maintenance, until every site is complete for the day, **Deliveries** (the last ones, with **Add delivery**) opens Deliveries, and for a manager or a monitor **Data checks** opens Checks. Charts of the last 30 days below.
 - **Readings, Deliveries, Services**: the history, with filters. Deliveries is in the menu. Readings opens from its dashboard card and Services from **Service log** in Health. A generator with no reading saved yet is listed at the top of Readings as "No reading entered yet". Every screen has an **Export CSV** button (opens in Excel).
 - **Health**: oil / Marwaha / Sebabet countdown per generator, with an estimated number of days left. **Add service** (at the top, or under a generator to have it already chosen) records a change and restarts its countdown.
@@ -21,7 +21,7 @@ Website replacing the "V2 - Generators Diesel/Kwh" Google Sheet: daily meter rea
 
 | | Employee | Monitor | Manager |
 |---|---|---|---|
-| Daily view (`/daily`) | no | see | no |
+| Daily view (`/daily`) | no | see | see |
 | Dashboard, Readings, Deliveries, Services, Health (incl. prices) | see | see | see |
 | Add daily readings, deliveries, services | yes | no | yes |
 | Report a problem | yes | no | yes |
@@ -31,11 +31,11 @@ Website replacing the "V2 - Generators Diesel/Kwh" Google Sheet: daily meter rea
 
 What the database itself enforces (`supabase/schema.sql`), even for someone who bypasses the site: an employee cannot change or delete anything, cannot add sites, cycles or users, cannot give themselves manager access, cannot import, cannot see the user list or the change history, and cannot sign an entry with someone else's name. A monitor (look only) reads everything a manager reads and cannot add, change or delete anything, cannot import and cannot manage accounts. A manager's corrections and deletions are always recorded in the change history.
 
-What is only hidden on screen: Checks, Stock and Monthly report. They are built from readings and deliveries, which employees can see anyway, so a technical employee could rebuild those figures. The same goes for the Daily view: a manager or an employee who opens `/daily` is sent back to the site, but its numbers come from data they can already read.
+What is only hidden on screen: Checks, Stock and Monthly report. They are built from readings and deliveries, which employees can see anyway, so a technical employee could rebuild those figures. The same goes for the Daily view: an employee who opens `/daily` is sent back to the site, but its numbers come from data they can already read.
 
 ## Try it now (demo mode)
 
-While `js/config.js` is empty the site runs in demo mode: sample data, stored in your browser only. Double-click `index.html`. Use the menu at the bottom left to switch between "manager", "monitor" and "employee". To see the Daily view, choose "View as monitor", then **Daily view** in the menu. You can already test your real data: Settings → Import / backup.
+While `js/config.js` is empty the site runs in demo mode: sample data, stored in your browser only. Double-click `index.html`. Use the menu at the bottom left to switch between "manager", "monitor" and "employee". To see the Daily view, choose **Phone view** in the menu, as manager or as monitor. You can already test your real data: Settings → Import / backup.
 
 ## Go live (one time, about 30 minutes)
 
@@ -102,7 +102,7 @@ Creates a throwaway local Postgres, loads `supabase/schema.sql` and checks what 
 ## Files
 
 - `index.html`, `css/`, `js/` – the site (no build step).
-- `daily/index.html`, `js/daily.js`, `daily.webmanifest` – the monitors' Daily view.
+- `daily/index.html`, `js/daily.js`, `daily.webmanifest` – the Daily view (the phone view of managers and monitors).
 - `js/config.js` – database connection.
 - `supabase/schema.sql` – tables, access rights, change history.
 - `tests/` – automated checks.

@@ -1,11 +1,11 @@
-// The phone view (/daily), for monitors only (look-only accounts): the few numbers worth a glance,
+// The phone view (/daily), for managers and monitors (look-only accounts): the few numbers worth a glance,
 // on one screen, made to be added to the phone's home screen (daily.webmanifest).
 //   1. the diesel in stock now, and how many days it lasts
 //   2. each site: tank level, days left, and whether today's readings are entered
 //   3. energy, diesel and efficiency of the last day entered
 //   4. what needs attention: diesel to order, services due, missed days, problems reported
 //   5. the running cycle, and the last 7 days
-// Nothing can be entered here. It refreshes itself. Anyone else is sent back to the site.
+// Nothing can be entered here. It refreshes itself. An employee is sent back to the site.
 (function () {
   const REFRESH_MS = 5 * 60000;
   const DAYS = 7;
@@ -153,7 +153,7 @@
       await Store.init();
       me = await Store.session();
       if (!me) return location.replace(Store.portalLogin() || HOME); // the site (or the portal) has the login page
-      if (me.role !== 'monitor') return location.replace(HOME); // this page is for monitors only
+      if (me.role !== 'monitor' && me.role !== 'manager') return location.replace(HOME); // this page is for managers and monitors
       const tick = () => { if (!document.hidden) { Store.ping(); load(); } };
       tick();
       setInterval(tick, REFRESH_MS);

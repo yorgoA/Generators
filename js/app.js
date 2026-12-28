@@ -551,7 +551,7 @@
       <nav class="side as-side as-drawer">${brand}
       <div class="as-nav">${nav.map((n, i) => `${n.mgr && !nav[i - 1].mgr ? '<p class="as-nav-group">Manager</p>' : ''}<a href="#${n.id}" class="as-nav-link${n.id === r ? ' is-active' : ''}"${n.id === r ? ' aria-current="page"' : ''}>${ico(n.icon)}<span>${n.label}</span>${n.badge ? n.badge() : ''}</a>`).join('')}</div>
       <div class="who as-side-foot"><div class="as-who"><b title="${esc(S.me.email)}">${esc(S.me.name)}</b><span>${esc(S.me.role)}</span></div>
-        ${isMon() ? `<a class="as-nav-link" href="daily/index.html">${ico('phone')}<span>Daily view</span></a>` : ''}
+        ${seeAll() ? `<a class="as-nav-link" href="daily/index.html">${ico('phone')}<span>Phone view</span></a>` : ''}
         ${portalHome ? `<a class="as-nav-link" href="${esc(portalHome)}">${ico('apps')}<span>All apps</span></a>` : ''}
         <button class="as-nav-link" type="button" data-theme>${ico(isDark() ? 'sun' : 'moon')}<span>${isDark() ? 'Light mode' : 'Dark mode'}</span></button>
         ${S.me.demo ? `<select data-demo-role aria-label="Demo access level">${opts([['manager', 'View as manager'], ['monitor', 'View as monitor'], ['employee', 'View as employee']], S.me.role)}</select>` : `<button class="as-nav-link" data-act="sign-out">${ico('out')}<span>Sign out</span></button>`}</div>
@@ -632,6 +632,7 @@
       if (!S.me) return renderLogin();
       if (!S.me.role) return renderDenied();
       // A monitor opens on the phone view (daily/). Its "Full site" link comes back here with a screen named, so it stays.
+      // A manager opens here, and reaches the phone view from the menu.
       if (isMon() && !location.hash) return location.replace('daily/index.html');
       // Tell the portal this person has the app open: now, every minute, and when they come back to it.
       Store.ping();
