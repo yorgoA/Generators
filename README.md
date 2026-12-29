@@ -88,6 +88,21 @@ At this point the "sign-in link by email" already works. Sign in with the email 
 - **Import is all-or-nothing**: the file is checked first (dates, duplicates, overlapping cycles, negative values); if anything is wrong nothing is changed, and a backup of the current data is downloaded before replacing it.
 - Unchanged: idle generators count 15 L/h and the rest is split by kWh; efficiency thresholds (≥3.4 optimal, ≥3 low load, below: check system, >4.5 meter error); alerts under 30 h; cycle found from the date.
 
+## The device check
+
+After the password, the person's own phone or computer answers once (Face ID, fingerprint or the computer's PIN), at the portal, for all their apps at once. So a stolen password alone opens nothing.
+
+- **Who:** everyone, whatever their access level.
+- **The switch** is on the portal's Users page, one per app: *Off* (nothing changes, it starts there), *Offered at sign-in* (people can set up their device, nothing is refused) and *Required*. Only the portal's owner account changes it, and *Required* only from a sign-in that passed the check.
+- **Someone who forgot their PIN or changed phone:** a manager presses **Unblock** on the portal's Users page. The password alone is enough until midnight in Lebanon. **Reset** forgets the devices of a lost or stolen phone.
+- **Where it is refused:** in the database. `app_role()` in `supabase/schema.sql` gives no role to a sign-in that did not pass, and every access right asks `app_role()`. A new table or function must ask it too: `tests/device-check.sql` tries every table.
+- **Where the device's answer is checked:** `api/portal/device`, explained at the top of `api/_lib/device.js`. The same code is in the fuel station and in Electricity.
+- **In an emergency** (the owner locked out), in Supabase > SQL Editor: `update public.portal_device_switch set mode = 'off' where id;`
+
+To set it up:
+1. Run `supabase/schema.sql` again in Supabase (SQL Editor). Until then the site works as before.
+2. `SUPABASE_SECRET_KEY` must be set in Vercel (the same as for the notifications, below).
+
 ## Notifications on a phone
 
 Managers and monitors get a notification when:
@@ -147,7 +162,9 @@ Checks the calculations against rows of the original sheet (27-28 Feb 2026) and 
 ```bash
 bash tests/run-rights-test.sh
 ```
-Creates a throwaway local Postgres, loads `supabase/schema.sql` and checks what a stranger, an employee and a manager can and cannot do. Needs Postgres installed.
+Creates a throwaway local Postgres, loads `supabase/schema.sql` and checks what a stranger, an employee and a manager can and cannot do, then the device check (`tests/device-check.sql`). Needs Postgres installed.
+
+The device check in a real browser, with the portal and the other apps: `npm run e2e` in the portal's repository (`GENERATORS_DIR=../<this folder>` to try a branch).
 
 ## Files
 
@@ -157,5 +174,6 @@ Creates a throwaway local Postgres, loads `supabase/schema.sql` and checks what 
 - `js/vendor/` – the Supabase library, kept on the site (see "Supabase library files").
 - `vercel.json` – hosting settings: the notification schedule, the security headers and the redirect from the old address.
 - `api/cron/alerts.js`, `api/_lib/alerts.js` – the phone notifications (`npm install` once to run their test).
-- `supabase/schema.sql` – tables, access rights, change history.
+- `api/portal/device/`, `api/_lib/device.js` – the device check; `api/portal/accounts/` – the accounts, for the portal's Users page.
+- `supabase/schema.sql` – tables, access rights, device check, change history.
 - `tests/` – automated checks.

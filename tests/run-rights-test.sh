@@ -93,4 +93,10 @@ check 'This is not a phone subscription' "a wrong phone address is refused"
 check 'phones=1/boss@x.com/k2' "manager registers a phone once, under their own email"
 check 'permission denied for table push_subscriptions' "nobody reads the phones from a browser"
 check 'permission denied for table alerts_sent' "nobody reads the sent list from a browser"
+echo; echo "== Device check =="
+if psql -q -f tests/device-check.sql > "$T/device" 2>&1; then echo "PASS  the device check's test ran to its end"; else echo "FAIL  the device check's test stopped"; fail=1; fi
+grep . "$T/device"
+if grep -q '^FAIL\|ERROR' "$T/device"; then fail=1; fi
+schema | psql -q -v ON_ERROR_STOP=1
+if [ "$(psql -Atc 'select mode from portal_device_switch')" = invite ]; then echo "PASS  running schema.sql again leaves the switch where it is"; else echo "FAIL  running schema.sql again leaves the switch where it is"; fail=1; fi
 [ $fail = 0 ] && echo "ALL RIGHTS TESTS PASSED" || { echo "SOME TESTS FAILED"; exit 1; }

@@ -134,6 +134,22 @@ window.Store = (function () {
   }
   const portalLogin = () => { const p = portal(); return p ? `${p.url}/?next=${encodeURIComponent(location.href)}` : null; };
 
+  // The device check (supabase/schema.sql): once it is required, the database gives nothing to a
+  // sign-in that the person's own device has not confirmed. The refusal is the database's; this
+  // only says so, and sends the person to the portal, which asks the device and brings them back.
+  // A database that does not have the check yet answers an error: then nothing is asked.
+  async function deviceMissing() {
+    const { data, error } = await sb.rpc('second_step_missing');
+    return !error && data === true;
+  }
+  const CONFIRM_FIRST = 'Confirm on your own device first: open the site again from the portal.';
+  function goConfirm() {
+    const p = portal();
+    if (!p) throw new Error(CONFIRM_FIRST);
+    location.replace(`${p.url}/confirm?next=${encodeURIComponent(location.href)}`);
+    return new Promise(() => {}); // the page is leaving
+  }
+
   async function session() {
     if (!live) {
       const role = demoRole();
@@ -142,7 +158,8 @@ window.Store = (function () {
     const { data } = await sb.auth.getSession();
     if (!data.session) return null;
     const email = (data.session.user.email || '').toLowerCase();
-    const { data: p } = await sb.from('profiles').select('*').eq('email', email).maybeSingle();
+    const [{ data: p }, missing] = await Promise.all([sb.from('profiles').select('*').eq('email', email).maybeSingle(), deviceMissing()]);
+    if (missing) return goConfirm();
     return { email, name: (p && p.full_name) || email, role: p ? p.role : null };
   }
 
@@ -177,6 +194,7 @@ window.Store = (function () {
   async function loadAll() {
     if (!live) return demoRead();
     const db = {};
+    const missing = deviceMissing(); // required while the page was open: the tables come back empty
     await Promise.all(TABLES.map(async (t) => {
       if (t === 'audit_log') { // newest changes only; empty for employees
         const { data, error } = await sb.from(t).select('*').order('id', { ascending: false }).limit(400);
@@ -192,6 +210,7 @@ window.Store = (function () {
       }
       db[t] = all;
     }));
+    if (await missing) return goConfirm();
     return db;
   }
 
@@ -209,7 +228,7 @@ window.Store = (function () {
     }
     for (let i = 0; i < rows.length; i += 500) {
       const { error } = await sb.from(table).insert(rows.slice(i, i + 500));
-      if (error) throw new Error(friendly(error));
+      if (error) throw new Error(await why(friendly(error)));
     }
     return rows;
   }
@@ -224,7 +243,7 @@ window.Store = (function () {
     }
     const { data, error } = await sb.from(table).update(patch).eq(pk(table), id).select();
     if (error) throw new Error(friendly(error));
-    if (!data.length) throw new Error('Not allowed: only a manager can change this.');
+    if (!data.length) throw new Error(await why('Not allowed: only a manager can change this.'));
   }
 
   async function remove(table, id) {
@@ -238,7 +257,7 @@ window.Store = (function () {
     }
     const { data, error } = await sb.from(table).delete().eq(pk(table), id).select();
     if (error) throw new Error(friendly(error));
-    if (!data.length) throw new Error('Not allowed: only a manager can delete this.');
+    if (!data.length) throw new Error(await why('Not allowed: only a manager can delete this.'));
   }
 
   // Empties the data tables (not the user list). Manager only.
@@ -274,8 +293,11 @@ window.Store = (function () {
     const payload = {};
     for (const t of tables) payload[t] = data[t] || [];
     const { error } = await sb.rpc('replace_all_data', { p: payload });
-    if (error) throw new Error(friendly(error));
+    if (error) throw new Error(await why(friendly(error)));
   }
+
+  // A refusal may be the device check's, when it became required while the page was open.
+  const why = async (message) => (await deviceMissing() ? CONFIRM_FIRST : message);
 
   function resetDemo() { localStorage.removeItem(DEMO_KEY); }
 

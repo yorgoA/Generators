@@ -3,7 +3,8 @@
 // This file reads the data, remembers what was already said, and sends.
 //
 // Set up once (Vercel > the project > Settings > Environment Variables):
-//   SUPABASE_SECRET_KEY            the database's SECRET key (Supabase > Project Settings > API keys)
+//   SUPABASE_SECRET_KEY            the database's SECRET key (Supabase > Project Settings > API keys);
+//                                  the device check uses it too (device.js)
 //   CRON_SECRET                    any long random text: Vercel sends it with each scheduled call
 //   NEXT_PUBLIC_VAPID_PUBLIC_KEY   the same two keys as the portal and Station Mezout: a phone
 //   VAPID_PRIVATE_KEY              registered in the portal only listens to that pair
