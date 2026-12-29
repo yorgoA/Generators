@@ -2,11 +2,12 @@
 // routes from the manager's browser, with the manager's own session (the cookie shared on the
 // company domain). Only pages of the portal may call them.
 //
-// The routes hold no secret key: they pass the manager's session on to the database, where the
+// These functions hold no secret key: they pass the manager's session on to the database, where the
 // portal_account_* functions (supabase/schema.sql) check that the caller is a manager and do the work.
+// Only the device check uses one (device.js), for its own tables.
 
 const PORTAL_ORIGIN = (process.env.PORTAL_URL || 'https://station-aoun.com').replace(/\/+$/, '');
-const SUPABASE_URL = process.env.SUPABASE_URL || 'https://wjjqcvhxvtapneayeihq.supabase.co';
+const SUPABASE_URL = (process.env.SUPABASE_URL || 'https://wjjqcvhxvtapneayeihq.supabase.co').replace(/\/+$/, '');
 const SUPABASE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_iSMGS_XcMa4DxY1FHbwu8w_IrVYmz3r'; // public value
 
 const ROLES = [
@@ -78,4 +79,4 @@ function body(req) {
   try { return JSON.parse(req.body || '{}'); } catch (e) { return null; }
 }
 
-module.exports = { ROLES, MIN_PASSWORD, enter, rpc, body };
+module.exports = { ROLES, MIN_PASSWORD, PORTAL_ORIGIN, SUPABASE_URL, SUPABASE_KEY, enter, rpc, body };

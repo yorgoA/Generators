@@ -21,10 +21,124 @@ alter table profiles add constraint profiles_role_check check (role in ('employe
 create or replace function app_email() returns text
 language sql stable as $$ select lower(auth.jwt() ->> 'email') $$;
 
--- Role of the signed-in person (null = not on the list = no access).
+-- ---- The device check ----------------------------------------------------------
+-- One check by the person's own device, after the password.
+--
+-- The portal signs people in with one password. With this, the password alone is no longer
+-- enough: after it, the person's own phone or computer must answer once (Face ID, fingerprint
+-- or the computer's PIN). The portal asks, this app's server checks the answer
+-- (api/portal/device) and writes here "this session passed".
+--
+-- The switch (portal_device_switch.mode) has three positions:
+--   'off'       nothing changes for anyone. It starts there.
+--   'invite'    the portal offers people to set up their device; nothing is refused yet.
+--   'required'  a session that did not pass is refused everything in this app.
+-- Only the portal's owner account changes it (portal_second_step_set, further down), from the
+-- portal's Users page, and 'required' can only be set from a session that has itself passed the
+-- check (so the owner cannot lock themselves out by turning it on). In an emergency it is turned
+-- off from the SQL editor:
+--   update public.portal_device_switch set mode = 'off' where id;
+--
+-- Who must pass: everyone. Where it is refused: in app_role() just below, which every access right
+-- of this file asks. A session that did not pass has no role, so it reads and writes nothing.
+-- A NEW TABLE OR FUNCTION MUST ASK app_role() TOO (tests/device-check.sql tries every table).
+--
+-- "Unblock" (portal_device_passes): a manager lets one person in with the password alone until
+-- a given time (the end of the day), for someone who forgot their PIN or changed phone.
+--
+-- The five tables are closed: row level security on and no rule, so a browser can never read or
+-- change them. Only this app's server (secret key) and the functions of this file touch them.
+-- The fuel station and Electricity have the same five; none reads another's.
+
+create table if not exists public.portal_device_switch (
+  id         boolean primary key default true check (id),
+  mode       text not null default 'off' check (mode in ('off', 'invite', 'required')),
+  changed_at timestamptz not null default now(),
+  changed_by uuid
+);
+insert into public.portal_device_switch (id) values (true) on conflict do nothing;
+
+-- The devices a person has set up: the public half of each device's key.
+create table if not exists public.portal_device_keys (
+  id            uuid primary key default gen_random_uuid(),
+  user_id       uuid not null references auth.users (id) on delete cascade,
+  credential_id text not null unique,
+  public_key    text not null,
+  counter       bigint not null default 0,
+  transports    text[] not null default '{}',
+  label         text not null default '',
+  created_at    timestamptz not null default now(),
+  last_used_at  timestamptz
+);
+create index if not exists portal_device_keys_user on public.portal_device_keys (user_id);
+
+-- The one-time numbers this app gives the portal: one per try, for one session, two minutes.
+create table if not exists public.portal_device_nonces (
+  nonce      text primary key,
+  user_id    uuid not null references auth.users (id) on delete cascade,
+  session_id uuid not null,
+  purpose    text not null check (purpose in ('setup', 'confirm')),
+  expires_at timestamptz not null
+);
+
+-- The sessions that passed the check.
+create table if not exists public.portal_device_sessions (
+  session_id   uuid primary key,
+  user_id      uuid not null references auth.users (id) on delete cascade,
+  confirmed_at timestamptz not null default now()
+);
+create index if not exists portal_device_sessions_user on public.portal_device_sessions (user_id);
+
+-- "Unblock": the password alone is enough for this person until valid_until.
+create table if not exists public.portal_device_passes (
+  user_id     uuid primary key references auth.users (id) on delete cascade,
+  valid_until timestamptz not null,
+  given_by    uuid,
+  given_at    timestamptz not null default now()
+);
+
+do $$
+declare t text;
+begin
+  foreach t in array array['portal_device_switch', 'portal_device_keys', 'portal_device_nonces', 'portal_device_sessions', 'portal_device_passes'] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('revoke all on public.%I from public, anon, authenticated', t);
+    if exists (select 1 from pg_roles where rolname = 'service_role') then
+      execute format('grant select, insert, update, delete on public.%I to service_role', t);
+    end if;
+  end loop;
+end $$;
+
+-- "Is this session refused for not having passed the check?" False while the switch is not on
+-- 'required', for a session that passed, and for a person who was unblocked. Anyone else is
+-- refused, an account that is not on this app's list included.
+create or replace function public.second_step_missing()
+returns boolean
+language plpgsql
+stable
+security definer
+set search_path = public, auth
+as $$
+begin
+  return
+    exists (select 1 from public.portal_device_switch s where s.mode = 'required')
+    and not exists (
+      select 1 from public.portal_device_sessions d
+      where d.user_id = auth.uid() and d.session_id::text = (auth.jwt() ->> 'session_id')
+    )
+    and not exists (
+      select 1 from public.portal_device_passes x
+      where x.user_id = auth.uid() and x.valid_until > now()
+    );
+end $$;
+revoke all on function public.second_step_missing() from public, anon;
+grant execute on function public.second_step_missing() to authenticated;
+
+-- Role of the signed-in person. Null = no access: not on the list, or the device check is
+-- required and this session did not pass it.
 create or replace function app_role() returns text
 language sql stable security definer set search_path = public as $$
-  select role from profiles where email = lower(auth.jwt() ->> 'email')
+  select role from profiles where email = lower(auth.jwt() ->> 'email') and not public.second_step_missing()
 $$;
 
 -- Data ------------------------------------------------------------------------
@@ -224,7 +338,8 @@ begin
     execute format('drop policy if exists add_rows on %I', t);
     execute format('drop policy if exists manager_update on %I', t);
     execute format('drop policy if exists manager_delete on %I', t);
-    execute format('create policy read_all on %I for select to authenticated using (app_role() is not null)', t);
+    -- "(select ...)": asked once per read, not once per row.
+    execute format('create policy read_all on %I for select to authenticated using ((select app_role()) is not null)', t);
     execute format('create policy manager_update on %I for update to authenticated using (app_role() = ''manager'') with check (app_role() = ''manager'')', t);
     execute format('create policy manager_delete on %I for delete to authenticated using (app_role() = ''manager'')', t);
     execute format('drop trigger if exists audit on %I', t);
@@ -241,7 +356,8 @@ end $$;
 
 -- The user list is for managers and monitors; everyone else only sees their own line.
 drop policy if exists read_all on profiles;
-create policy read_all on profiles for select to authenticated using (app_role() in ('manager', 'monitor') or email = app_email());
+create policy read_all on profiles for select to authenticated
+  using (app_role() in ('manager', 'monitor') or (app_role() is not null and email = app_email()));
 
 alter table audit_log enable row level security;
 drop policy if exists read_manager on audit_log;
@@ -439,7 +555,7 @@ set search_path = public, auth
 as $$
   select exists (
     select 1 from auth.users u where u.id = auth.uid() and lower(u.email) = 'yorgoaoun5@hotmail.com'
-  );
+  ) and not public.second_step_missing();
 $$;
 
 create table if not exists public.portal_presence (
@@ -486,6 +602,33 @@ grant execute on function public.portal_owner() to authenticated;
 grant execute on function public.portal_presence_ping() to authenticated;
 grant execute on function public.portal_presence_list() to authenticated;
 
+-- ---- The switch of the device check ------------------------------------------
+-- Changes portal_device_switch (at the top of this file), for the portal's owner account only.
+create or replace function public.portal_second_step_set(p_mode text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not public.portal_owner() then
+    raise exception 'Not allowed.' using errcode = '42501';
+  end if;
+  if p_mode is null or p_mode not in ('off', 'invite', 'required') then
+    raise exception 'The switch is off, invite or required.' using errcode = '22023';
+  end if;
+  if p_mode = 'required' and not exists (
+    select 1 from public.portal_device_sessions d
+    where d.user_id = auth.uid() and d.session_id::text = (auth.jwt() ->> 'session_id')
+  ) then
+    raise exception 'Confirm on your own device first, then turn this on.' using errcode = '42501';
+  end if;
+  -- "where id": Supabase refuses an update without a where clause from the app's connections.
+  update public.portal_device_switch set mode = p_mode, changed_at = now(), changed_by = auth.uid() where id;
+end $$;
+revoke all on function public.portal_second_step_set(text) from public, anon;
+grant execute on function public.portal_second_step_set(text) to authenticated;
+
 -- ---- Who may see the KPI page -----------------------------------------------
 -- The portal's KPI page is for the account written in portal_owner() above, and for the people
 -- that account puts on this list from the portal's Users page ("KPIs" line). One line per email.
@@ -512,11 +655,13 @@ stable
 security definer
 set search_path = public, auth
 as $$
-  select public.portal_owner() or exists (
-    select 1
-    from auth.users u
-    join public.portal_kpi_viewers v on v.email = lower(u.email)
-    where u.id = auth.uid()
+  select public.portal_owner() or (
+    exists (
+      select 1
+      from auth.users u
+      join public.portal_kpi_viewers v on v.email = lower(u.email)
+      where u.id = auth.uid()
+    ) and not public.second_step_missing()
   );
 $$;
 

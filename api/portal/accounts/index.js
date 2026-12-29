@@ -1,6 +1,9 @@
 const { ROLES, MIN_PASSWORD, enter, rpc, body } = require('../../_lib/portal');
+const { deviceMode, devicesByAccount } = require('../../_lib/device');
 
-//   GET   the accounts, and what the manager may do with them
+//   GET   the accounts, and what the manager may do with them. With the device check (the person's
+//         own phone or computer answers after the password, api/_lib/device.js): `deviceCheck` is
+//         the switch, and each account says how many devices it has set up and until when it is unblocked
 //   POST  add an account: { name, email, role, password }
 // One account: see [id].js.
 module.exports = async (req, res) => {
@@ -10,7 +13,13 @@ module.exports = async (req, res) => {
   if (req.method === 'GET') {
     const r = await rpc(token, 'portal_accounts');
     if (r.status !== 200) return res.status(r.status).json(r.body);
-    return res.status(200).json({ roles: ROLES, allRoles: ROLES, minPassword: MIN_PASSWORD, canRemove: true, me: r.body.me, accounts: r.body.accounts });
+    // A database that does not have the device check yet: then nothing is said of it.
+    const [mode, devicesOf] = await Promise.all([deviceMode(), devicesByAccount()]).catch(() => []);
+    return res.status(200).json({
+      roles: ROLES, allRoles: ROLES, minPassword: MIN_PASSWORD, canRemove: true, me: r.body.me,
+      ...(devicesOf ? { deviceCheck: { mode } } : {}),
+      accounts: r.body.accounts.map((a) => (devicesOf ? { ...a, ...devicesOf(a.id) } : a)),
+    });
   }
 
   if (req.method === 'POST') {
