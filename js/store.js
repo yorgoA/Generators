@@ -150,6 +150,17 @@ window.Store = (function () {
     return new Promise(() => {}); // the page is leaving
   }
 
+  // "Employee view": the owner sees the site as an employee, to try a change. The switch is on the
+  // portal. The database then gives this sign-in an employee's rights (supabase/schema.sql,
+  // "Employee view"); the screens only follow. A database that does not have it yet answers an
+  // error: then nobody is in it.
+  async function employeeView() {
+    const { data, error } = await sb.rpc('portal_employee_view');
+    return error || !data ? { may: false, until: null } : data;
+  }
+  /** Where "Switch back" goes: the portal ends the view in every app, then opens this page again. */
+  const employeeViewEnd = () => { const p = portal(); return p ? `${p.url}/employee-view?end=1&next=${encodeURIComponent(location.href)}` : null; };
+
   async function session() {
     if (!live) {
       const role = demoRole();
@@ -158,9 +169,10 @@ window.Store = (function () {
     const { data } = await sb.auth.getSession();
     if (!data.session) return null;
     const email = (data.session.user.email || '').toLowerCase();
-    const [{ data: p }, missing] = await Promise.all([sb.from('profiles').select('*').eq('email', email).maybeSingle(), deviceMissing()]);
+    const [{ data: p }, missing, view] = await Promise.all([sb.from('profiles').select('*').eq('email', email).maybeSingle(), deviceMissing(), employeeView()]);
     if (missing) return goConfirm();
-    return { email, name: (p && p.full_name) || email, role: p ? p.role : null };
+    const viewUntil = view.may ? view.until : null;
+    return { email, name: (p && p.full_name) || email, role: viewUntil ? 'employee' : p ? p.role : null, mayView: view.may, viewUntil };
   }
 
   // "I am here", for the portal's Online page (see portal_presence in supabase/schema.sql).
@@ -315,5 +327,5 @@ window.Store = (function () {
     return m;
   }
 
-  return { live, uuid, loadScript, init, session, signInGoogle, signInEmail, signInPassword, signOut, ping, portal, portalLogin, setDemoRole, loadAll, insert, update, remove, clearData, replaceAll, resetDemo };
+  return { live, uuid, loadScript, init, session, signInGoogle, signInEmail, signInPassword, signOut, ping, portal, portalLogin, employeeViewEnd, setDemoRole, loadAll, insert, update, remove, clearData, replaceAll, resetDemo };
 })();

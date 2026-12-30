@@ -97,6 +97,10 @@ echo; echo "== Device check =="
 if psql -q -f tests/device-check.sql > "$T/device" 2>&1; then echo "PASS  the device check's test ran to its end"; else echo "FAIL  the device check's test stopped"; fail=1; fi
 grep . "$T/device"
 if grep -q '^FAIL\|ERROR' "$T/device"; then fail=1; fi
+echo; echo "== Employee view =="
+if psql -q -f tests/employee-view.sql > "$T/view" 2>&1; then echo "PASS  the employee view's test ran to its end"; else echo "FAIL  the employee view's test stopped"; fail=1; fi
+grep . "$T/view"
+if grep -q '^FAIL\|ERROR' "$T/view"; then fail=1; fi
 schema | psql -q -v ON_ERROR_STOP=1
 if [ "$(psql -Atc 'select mode from portal_device_switch')" = invite ]; then echo "PASS  running schema.sql again leaves the switch where it is"; else echo "FAIL  running schema.sql again leaves the switch where it is"; fail=1; fi
 [ $fail = 0 ] && echo "ALL RIGHTS TESTS PASSED" || { echo "SOME TESTS FAILED"; exit 1; }
