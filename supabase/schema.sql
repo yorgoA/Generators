@@ -134,11 +134,60 @@ end $$;
 revoke all on function public.second_step_missing() from public, anon;
 grant execute on function public.second_step_missing() to authenticated;
 
+-- ---- Employee view -------------------------------------------------------------
+-- The portal's owner sees the site exactly as an employee does, to try a change. The switch is on
+-- the portal. While it is on, this database gives the owner an employee's rights and nothing more:
+-- what an employee cannot read or save, the owner cannot either. It is not a matter of screens only.
+--
+--   * The account's real role (profiles.role) is never changed. What is kept here is a note: "this
+--     sign-in is in employee view until ...". Switching back looks at the real role, so the owner
+--     can always come back, and the view ends by itself after two hours whatever happens.
+--   * One sign-in at a time: the same person's phone, signed in on its own, stays manager.
+--   * Only the portal's owner account can turn it on, and it only ever takes rights away.
+--   * What is saved meanwhile is REAL, under the owner's name.
+--
+-- Where it is applied: in app_role() just below, and in the answers given to the portal's own pages
+-- (portal_owner() and portal_kpi_allowed(), further down, with the switch itself).
+-- The table is closed: row level security on and no rule. Only the functions of this file touch it.
+create table if not exists public.portal_employee_views (
+  session_id uuid primary key,
+  user_id    uuid not null references auth.users (id) on delete cascade,
+  until      timestamptz not null
+);
+alter table public.portal_employee_views enable row level security;
+revoke all on public.portal_employee_views from public, anon, authenticated;
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    grant select, insert, update, delete on public.portal_employee_views to service_role;
+  end if;
+end $$;
+
+-- "Is this sign-in in employee view right now?"
+create or replace function public.employee_view_on()
+returns boolean
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+begin
+  return exists (
+    select 1 from public.portal_employee_views v
+    where v.user_id = auth.uid()
+      and v.session_id::text = (auth.jwt() ->> 'session_id')
+      and v.until > now()
+  );
+end $$;
+revoke all on function public.employee_view_on() from public, anon;
+grant execute on function public.employee_view_on() to authenticated;
+
 -- Role of the signed-in person. Null = no access: not on the list, or the device check is
--- required and this session did not pass it.
+-- required and this session did not pass it. A manager in employee view is an employee.
 create or replace function app_role() returns text
 language sql stable security definer set search_path = public as $$
-  select role from profiles where email = lower(auth.jwt() ->> 'email') and not public.second_step_missing()
+  select case when role = 'manager' and public.employee_view_on() then 'employee' else role end
+  from profiles where email = lower(auth.jwt() ->> 'email') and not public.second_step_missing()
 $$;
 
 -- Data ------------------------------------------------------------------------
@@ -537,16 +586,16 @@ end $$;
 -- Every signed-in browser that has the app open says "I am here" about once a minute
 -- (portal_presence_ping). One line per person, holding the last time they were seen.
 --
--- Only ONE account may read it: the email written in portal_owner() below. To change who that
+-- Only ONE account may read it: the email written in portal_owner_account() below. To change who that
 -- is, change the email there and run this file again. Nobody else can read the table, not even
 -- an owner or a manager: it has row level security on and no rule, so the only ways in are the
 -- two functions.
 --
 -- Safe to run more than once, and before or after the app is updated.
 
--- The ONE account the portal keeps its owner pages for. The email is written here and nowhere
--- else: the Online page and the KPI page both ask this function.
-create or replace function public.portal_owner()
+-- The ONE account the portal keeps its owner pages for. The email is written here and nowhere else.
+-- Only for the functions of this file: it says who the person is, whatever the employee view.
+create or replace function public.portal_owner_account()
 returns boolean
 language sql
 stable
@@ -556,6 +605,18 @@ as $$
   select exists (
     select 1 from auth.users u where u.id = auth.uid() and lower(u.email) = 'yorgoaoun5@hotmail.com'
   ) and not public.second_step_missing();
+$$;
+
+-- "May this person open the owner's pages?" The Online page and the KPI page both ask this
+-- function. Not in employee view: an employee does not have them.
+create or replace function public.portal_owner()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select public.portal_owner_account() and not public.employee_view_on();
 $$;
 
 create table if not exists public.portal_presence (
@@ -595,12 +656,71 @@ begin
   return query select p.email, p.last_seen from public.portal_presence p order by p.last_seen desc;
 end $$;
 
+revoke all on function public.portal_owner_account() from public, anon, authenticated;
 revoke all on function public.portal_owner() from public, anon;
 revoke all on function public.portal_presence_ping() from public, anon;
 revoke all on function public.portal_presence_list() from public, anon;
 grant execute on function public.portal_owner() to authenticated;
 grant execute on function public.portal_presence_ping() to authenticated;
 grant execute on function public.portal_presence_list() to authenticated;
+
+-- ---- The switch of the employee view -------------------------------------------
+-- See "Employee view", at the top of this file.
+--
+-- For the portal: may this person switch, and is this sign-in switched now (until when)?
+-- `may` stays true in employee view: it is the real role that counts.
+create or replace function public.portal_employee_view()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select jsonb_build_object(
+    'may', public.portal_owner_account()
+           and exists (select 1 from public.profiles p where p.email = public.app_email() and p.role = 'manager'),
+    'until', (
+      select v.until from public.portal_employee_views v
+      where v.user_id = auth.uid()
+        and v.session_id::text = (auth.jwt() ->> 'session_id')
+        and v.until > now()
+    )
+  );
+$$;
+
+-- The switch, for the sign-in that asks. On: for two hours from now; answers when it ends. Off:
+-- always accepted.
+create or replace function public.portal_employee_view_set(p_on boolean)
+returns timestamptz
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_session uuid := nullif(auth.jwt() ->> 'session_id', '')::uuid;
+  v_until timestamptz;
+begin
+  -- This sign-in's note, and those of anyone that are over.
+  delete from public.portal_employee_views v
+  where v.until <= now() or (v.user_id = auth.uid() and v.session_id = v_session);
+  if p_on is not true then
+    return null;
+  end if;
+
+  if v_session is null or (public.portal_employee_view() ->> 'may')::boolean is not true then
+    raise exception 'Only the owner can switch to employee view.' using errcode = '42501';
+  end if;
+  insert into public.portal_employee_views (session_id, user_id, until)
+  values (v_session, auth.uid(), now() + interval '2 hours')
+  on conflict (session_id) do update set user_id = excluded.user_id, until = excluded.until
+  returning until into v_until;
+  return v_until;
+end $$;
+
+revoke all on function public.portal_employee_view() from public, anon;
+revoke all on function public.portal_employee_view_set(boolean) from public, anon;
+grant execute on function public.portal_employee_view() to authenticated;
+grant execute on function public.portal_employee_view_set(boolean) to authenticated;
 
 -- ---- The switch of the device check ------------------------------------------
 -- Changes portal_device_switch (at the top of this file), for the portal's owner account only.
@@ -630,7 +750,7 @@ revoke all on function public.portal_second_step_set(text) from public, anon;
 grant execute on function public.portal_second_step_set(text) to authenticated;
 
 -- ---- Who may see the KPI page -----------------------------------------------
--- The portal's KPI page is for the account written in portal_owner() above, and for the people
+-- The portal's KPI page is for the account written in portal_owner_account() above, and for the people
 -- that account puts on this list from the portal's Users page ("KPIs" line). One line per email.
 --
 -- Being on the list only opens the KPI page. What the person reads there is still what their
@@ -661,7 +781,7 @@ as $$
       from auth.users u
       join public.portal_kpi_viewers v on v.email = lower(u.email)
       where u.id = auth.uid()
-    ) and not public.second_step_missing()
+    ) and not public.second_step_missing() and not public.employee_view_on()
   );
 $$;
 

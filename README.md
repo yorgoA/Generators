@@ -103,6 +103,15 @@ To set it up:
 1. Run `supabase/schema.sql` again in Supabase (SQL Editor). Until then the site works as before.
 2. `SUPABASE_SECRET_KEY` must be set in Vercel (the same as for the notifications, below).
 
+## Employee view
+
+The owner can see the site exactly as an employee does, to try a change: on the portal, **Employee view**. Until they switch back (or for two hours), the database gives that sign-in an employee's rights and the pages follow; a yellow line at the bottom says so. What is saved meanwhile is real.
+
+- **Who:** only the portal's owner account, on the browser where they switched. Their role in the list of people is never changed.
+- **Where:** `app_role()` in `supabase/schema.sql` answers "employee" for that sign-in. `tests/employee-view.sql` compares what it can read, add, change and delete with a real employee, table by table.
+
+To set it up: run `supabase/schema.sql` again in Supabase (SQL Editor). Until then the site works as before.
+
 ## Notifications on a phone
 
 Managers and monitors get a notification when:
@@ -162,7 +171,7 @@ Checks the calculations against rows of the original sheet (27-28 Feb 2026) and 
 ```bash
 bash tests/run-rights-test.sh
 ```
-Creates a throwaway local Postgres, loads `supabase/schema.sql` and checks what a stranger, an employee and a manager can and cannot do, then the device check (`tests/device-check.sql`). Needs Postgres installed.
+Creates a throwaway local Postgres, loads `supabase/schema.sql` and checks what a stranger, an employee and a manager can and cannot do, then the device check (`tests/device-check.sql`) and the employee view (`tests/employee-view.sql`). Needs Postgres installed.
 
 The device check in a real browser, with the portal and the other apps: `npm run e2e` in the portal's repository (`GENERATORS_DIR=../<this folder>` to try a branch).
 

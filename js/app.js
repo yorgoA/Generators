@@ -537,6 +537,13 @@
     const n = NAV.find((x) => x.id === id);
     return n && (!n.mgr || isMgr()) ? id : 'dashboard';
   }
+  // In employee view (see Store): a yellow line at the bottom of every page says so, and is the way back.
+  function viewBar() {
+    if (!S.me.viewUntil) return '';
+    const end = Store.employeeViewEnd();
+    const ends = new Date(S.me.viewUntil).toLocaleTimeString('en-GB', { timeZone: 'Asia/Beirut', hour: '2-digit', minute: '2-digit' });
+    return `<div class="view-bar" role="status"><span><b>Employee view</b> until ${esc(ends)}. What you save is real.</span>${end ? `<a href="${esc(end)}">Switch back</a>` : ''}</div>`;
+  }
   function render() {
     const r = route(), cfg = window.APP_CONFIG || {};
     const nav = NAV.filter((n) => !n.card && (!n.mgr || isMgr()));
@@ -545,7 +552,7 @@
     const portalHome = Store.portal() ? Store.portal().url + '/' : null;
     // The company on the first line, this app on the second: the same in every app.
     const brand = `<a class="as-brand" href="#dashboard"><img class="as-brand-mark" src="icons/logo.png" alt="" width="38" height="36"><span class="as-brand-text"><b>${esc(cfg.SITE_NAME || 'Aoun Station')}</b><small>Generators</small></span></a>`;
-    $('#app').innerHTML = `<div class="shell">
+    $('#app').innerHTML = `<div class="shell${S.me.viewUntil ? ' in-view' : ''}">
       <header class="as-topbar">${brand}<button class="as-menu-button" type="button" data-menu aria-label="Open the menu">${ico('menu')}</button></header>
       <button class="as-scrim" type="button" data-menu aria-label="Close the menu"></button>
       <nav class="side as-side as-drawer">${brand}
@@ -555,7 +562,7 @@
         ${portalHome ? `<a class="as-nav-link" href="${esc(portalHome)}">${ico('apps')}<span>All apps</span></a>` : ''}
         <button class="as-nav-link" type="button" data-theme>${ico(isDark() ? 'sun' : 'moon')}<span>${isDark() ? 'Light mode' : 'Dark mode'}</span></button>
         ${S.me.demo ? `<select data-demo-role aria-label="Demo access level">${opts([['manager', 'View as manager'], ['monitor', 'View as monitor'], ['employee', 'View as employee']], S.me.role)}</select>` : `<button class="as-nav-link" data-act="sign-out">${ico('out')}<span>Sign out</span></button>`}</div>
-    </nav><main>${S.me.demo ? '<div class="demo-bar"><b>Demo mode.</b> Data stays in this browser only. Switch between employee and manager in the menu. Connect the database (README) to go live.</div>' : ''}${up ? `<a class="back noprint" href="#${up.id}">‹ ${up.label}</a>` : ''}${V[r]()}</main></div>`;
+    </nav><main>${S.me.demo ? '<div class="demo-bar"><b>Demo mode.</b> Data stays in this browser only. Switch between employee and manager in the menu. Connect the database (README) to go live.</div>' : ''}${up ? `<a class="back noprint" href="#${up.id}">‹ ${up.label}</a>` : ''}${V[r]()}</main>${viewBar()}</div>`;
     document.querySelectorAll('[data-prev]').forEach(updateDiff);
     if (X.afterRender) X.afterRender();
   }
@@ -570,10 +577,14 @@
     if (!S.db || checking || !idle()) return;
     checking = true;
     try {
+      // The owner may have switched to employee view or back meanwhile, in another tab, or the view ended by itself.
+      // No answer about the view (the connection dropped) changes nothing: only an answer does.
+      const asked = S.me.mayView ? await Store.session() : null;
+      const me = asked && asked.mayView ? asked : S.me;
       const db = await Store.loadAll(), now = JSON.stringify(db);
-      if (now === seen || !idle()) return;
+      if ((now === seen && me.viewUntil === S.me.viewUntil) || !idle()) return;
       const tw = $('main .tw'), left = tw ? tw.scrollLeft : 0;
-      S.db = db; seen = now; S.c = Calc.build(db); render();
+      S.me = me; S.db = db; seen = now; S.c = Calc.build(db); render();
       if (left && $('main .tw')) $('main .tw').scrollLeft = left;
     } catch (e) { /* no connection right now: the next check tries again */ } finally { checking = false; }
   }
