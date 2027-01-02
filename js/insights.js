@@ -19,7 +19,7 @@
   const answer = (i) => (i.review === 'normal' ? '<span class="pill ok">Normal</span>' : i.review === 'edit' ? '<span class="pill bad">Needs edit</span>' : '');
   const LABEL = { normal: 'Normal', edit: 'Needs edit' };
   // The button of the answer already given edits its note; the other one changes the answer.
-  const answerBtns = (i) => (!isMgr() ? '' : `${canBreak(i) ? `<button data-act="fault-from-check" data-id="${esc(i.key)}">Meter broken</button>` : ''}${['normal', 'edit'].map((v) => `<button data-act="check-${v}" data-id="${esc(i.key)}">${i.review !== v ? LABEL[v] : i.reviewNote ? 'Edit note' : 'Add note'}</button>`).join('')}${i.review ? `<button class="ghost" data-act="check-undo" data-id="${esc(i.key)}">Undo</button>` : ''}`);
+  const answerBtns = (i) => (!isMgr() ? '' : `${i.type === 'Service overdue' && i.review !== 'normal' ? `<button data-act="send-alert" data-id="${esc(i.key)}">Send alert</button>` : ''}${canBreak(i) ? `<button data-act="fault-from-check" data-id="${esc(i.key)}">Meter broken</button>` : ''}${['normal', 'edit'].map((v) => `<button data-act="check-${v}" data-id="${esc(i.key)}">${i.review !== v ? LABEL[v] : i.reviewNote ? 'Edit note' : 'Add note'}</button>`).join('')}${i.review ? `<button class="ghost" data-act="check-undo" data-id="${esc(i.key)}">Undo</button>` : ''}`);
   // The manager's own words on the answer: why it is normal, or what has to be corrected. Shown under the line.
   const noteOf = (i) => (i.review && i.reviewNote ? `<br><span class="small rvnote">Note: ${esc(i.reviewNote)}${i.reviewBy ? ` <span class="muted">· ${esc(i.reviewBy)}</span>` : ''}</span>` : '');
   const save = (i, verdict, note) => (i.reviewId ? Store.update('check_reviews', i.reviewId, { verdict, note }) : Store.insert('check_reviews', { key: i.key, verdict, note }));
@@ -38,6 +38,19 @@
   A['check-normal'] = (key) => review(key, 'normal');
   A['check-edit'] = (key) => review(key, 'edit');
   A['check-undo'] = (key) => review(key, null);
+
+  // ---- Tell the team that a service is overdue -----------------------------------
+  // Everyone who has Generators open sees it (js/team-alert.js); registered phones get it too.
+  A['send-alert'] = (key) => {
+    const i = issues().find((x) => x.key === key);
+    if (!i || !isMgr()) return;
+    openForm({ title: 'Send an alert to the team', note: 'Everyone who has Generators open sees it, and everyone who turned notifications on gets it on their phone or computer, even with Generators closed.', submitLabel: 'Send alert', fields: [
+      { name: 'body', label: 'Message', type: 'textarea', value: `${i.who}: ${i.msg.replace(': ', ' ')}`, hint: '300 characters at most.' },
+    ], onSubmit: (v) => {
+      if (!v.body || v.body.length > 300) throw new Error(v.body ? 'The message is too long: 300 characters at most.' : 'Write a message.');
+      return Store.sendTeamAlert(i.type, v.body);
+    }, done: (phones) => { TeamAlert.look(); return `Alert sent${phones == null ? ', but the phones could not be told' : phones ? `, also to ${phones} phone${phones > 1 ? 's' : ''}` : ''}`; } });
+  };
 
   // ---- Broken kWh meters ---------------------------------------------------------
   // A meter that shows nonsense until somebody repairs it. The manager says it once, with the first

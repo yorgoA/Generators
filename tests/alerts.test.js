@@ -1,7 +1,7 @@
 // Checks the notification run (api/_lib/alerts.js) with a pretend database and pretend phones.
 // Usage: node tests/alerts.test.js
 process.env.SUPABASE_SECRET_KEY = 'test'; process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY = 'pub'; process.env.VAPID_PRIVATE_KEY = 'priv';
-const { run, plan, today } = require('../api/_lib/alerts');
+const { run, tell, plan, today } = require('../api/_lib/alerts');
 let failed = 0, n = 0;
 const is = (name, got, want) => { n++; const ok = JSON.stringify(got) === JSON.stringify(want); if (!ok) failed++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}: ${JSON.stringify(got)}${ok ? '' : ' (expected ' + JSON.stringify(want) + ')'}`); };
 
@@ -19,7 +19,7 @@ const tables = (level, services) => ({
 const fake = (t) => async (url, o) => {
   const u = new URL(url), name = u.pathname.split('/').pop(), q = u.searchParams;
   if (o.method === 'GET') {
-    let rows = t[name]; if (q.get('role')) rows = rows.filter((r) => r.role !== 'employee');
+    let rows = t[name]; if (q.get('role')) rows = rows.filter((r) => q.get('role').slice(4, -1).split(',').includes(r.role));
     return { ok: true, json: async () => rows.slice(+q.get('offset'), +q.get('offset') + +q.get('limit')) };
   }
   if (o.method === 'POST') t[name].push(JSON.parse(o.body));
@@ -58,6 +58,24 @@ const now = new Date('2026-05-02T10:00:00Z');
   t = tables(900, []); t.push_subscriptions = []; log = [];
   out = await run({ deps: { fetch: fake(t), webpush: phone(log), now } });
   is('no phone yet: nothing marked as said', [out.sent, out.phones, t.alerts_sent.length], [0, 0, 0]);
+
+  // An alert sent by hand: everyone's phones, employees included, nothing remembered as said.
+  t = tables(4000, []); log = [];
+  const hand = { title: 'Service overdue', body: 'Gen: 25 h overdue.', page: 'health' };
+  is('sent by hand: how many phones got it', await tell(hand, { fetch: fake(t), webpush: phone(log) }), 2);
+  is('sent by hand: the employee phone too', log, ['https://p/boss Service overdue https://generators.station-aoun.com/#health', 'https://p/emp Service overdue https://generators.station-aoun.com/#health']);
+  is('sent by hand: the phone that is gone is forgotten', [t.push_subscriptions.map((s) => s.endpoint), t.alerts_sent.length], [['https://p/boss', 'https://p/emp'], 0]);
+
+  // The route (api/team-alert.js): the database decides who may send.
+  const route = require('../api/team-alert');
+  const call = async (req, db) => {
+    global.fetch = db; const out = {};
+    await route({ method: 'POST', headers: { authorization: 'Bearer tok' }, body: { title: 'a', body: 'b' }, ...req }, { setHeader() {}, status(s) { out.status = s; return this; }, json(b) { out.body = b; } });
+    return [out.status, out.body];
+  };
+  is('route: no session', await call({ headers: {} }), [401, { error: 'Not signed in.' }]);
+  is('route: not a manager', await call({}, async () => ({ ok: false, status: 403, json: async () => ({ code: '42501', message: 'Only a manager can send an alert.' }) })), [403, { error: 'Only a manager can send an alert.' }]);
+  is('route: saved, but the phones cannot be told', await call({}, async (url) => (url.includes('/rpc/') ? { ok: true, json: async () => ({ id: '1', title: 'a', body: 'b' }) } : { ok: false, status: 500, text: async () => 'down' })), [200, { ok: true, phones: null }]);
 
   console.log(`\n${n - failed}/${n} passed`);
   process.exit(failed ? 1 : 0);

@@ -26,6 +26,7 @@ Website replacing the "V2 - Generators Diesel/Kwh" Google Sheet: daily meter rea
 | Dashboard, Readings, Deliveries, Services, Health (incl. prices) | see | no | see |
 | Add daily readings, deliveries, services | yes | no | yes |
 | Report a problem | yes | no | yes |
+| Send an alert to the team | no | no | yes |
 | Correct or delete an entry | no | no | yes |
 | Checks, Stock, Monthly report | no | no | yes |
 | Settings: sites, generators, cycles, users, import, backup, change history | no | no | yes |
@@ -114,16 +115,18 @@ To set it up: run `supabase/schema.sql` again in Supabase (SQL Editor). Until th
 
 ## Notifications on a phone
 
-Managers and monitors get a notification when:
+Managers and monitors get a notification by themselves when:
 - a service is within 24 h of running, and once more when it is late (oil, marwaha, sebabet);
 - a tank holds less than 1,000 L.
 
 A service with nothing in the service log sends nothing until one is entered. Each thing is said once; it can be said again after the service is done or the tank is filled. The site looks twice a day (05:00 and 14:00 UTC).
 
-Phones are turned on once, in the portal ("Turn on notifications"). To set it up:
+Each person turns them on once per phone or computer, in the portal ("Turn on notifications"). To set it up:
 1. Run `supabase/schema.sql` again in Supabase (SQL Editor).
 2. In Vercel > this project > Settings > Environment Variables, add `SUPABASE_SECRET_KEY` (Supabase > Project Settings > API keys > secret key), `CRON_SECRET` (any long random text), and `NEXT_PUBLIC_VAPID_PUBLIC_KEY` + `VAPID_PRIVATE_KEY` with the same values as in the Station Mezout project.
 3. Redeploy.
+
+**Send alert** (Checks page, on a service that is overdue): a manager tells the team right away, with a message they can change first. It shows on top of the screen of everyone who has Generators open, employees included, within about 30 seconds, until they press OK (12 hours at most). Everyone who turned notifications on, employees included, also gets a notification on that phone or computer, even with the app closed. Employees get only these, not the automatic ones above. To set it up, run `supabase/schema.sql` again; the phones use the settings above.
 
 The two limits are at the top of `js/calc.js` (`ALERT_SERVICE_H`, `ALERT_DIESEL_L`).
 
@@ -184,5 +187,6 @@ The device check in a real browser, with the portal and the other apps: `npm run
 - `vercel.json` – hosting settings: the notification schedule, the security headers and the redirect from the old address.
 - `api/cron/alerts.js`, `api/_lib/alerts.js` – the phone notifications (`npm install` once to run their test).
 - `api/portal/device/`, `api/_lib/device.js` – the device check; `api/portal/accounts/` – the accounts, for the portal's Users page.
+- `api/team-alert.js`, `js/team-alert.js` – the alerts a manager sends: sending, and showing them on open screens.
 - `supabase/schema.sql` – tables, access rights, device check, change history.
 - `tests/` – automated checks.

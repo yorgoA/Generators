@@ -60,6 +60,52 @@ function plan(active, sentKeys) {
   return { send: active.filter((a) => !before.has(a.key)), forget: sentKeys.filter((k) => !now.has(k)) };
 }
 
+// The sender of phone notifications, or null when its two keys are not set.
+function sender(deps = {}) {
+  const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || process.env.VAPID_PUBLIC_KEY, privateKey = process.env.VAPID_PRIVATE_KEY;
+  if (!publicKey || !privateKey) return null;
+  const webpush = deps.webpush || require('web-push');
+  webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:station@example.com', publicKey, privateKey);
+  return webpush;
+}
+
+// The phones of the people who have one of these roles today: a phone whose owner lost it gets nothing.
+async function phonesOf(db, roles) {
+  const [people, subs] = await Promise.all([db.all('profiles', 'email', `&role=in.(${roles})`), db.all('push_subscriptions', 'endpoint')]);
+  const allowed = new Set(people.map((p) => p.email));
+  return subs.filter((s) => allowed.has(s.email));
+}
+
+// Sends one notification to every phone; answers how many got it. A phone that removed the app
+// or switched notifications off is added to `gone`, any other failure to `errors`.
+async function push(webpush, phones, a, gone, errors) {
+  const note = JSON.stringify({ title: a.title, body: a.body, url: `${SITE_URL}/#${a.page}` });
+  const reached = await Promise.all(phones.filter((s) => !gone.has(s.endpoint)).map(async (s) => {
+    try {
+      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, note, { TTL: 12 * 60 * 60 });
+      return true;
+    } catch (e) {
+      if (e && (e.statusCode === 404 || e.statusCode === 410)) gone.add(s.endpoint);
+      else errors.push(e && e.message ? e.message : String(e));
+      return false;
+    }
+  }));
+  return reached.filter(Boolean).length;
+}
+const forgetPhones = async (db, gone) => { for (const endpoint of gone) await db.remove('push_subscriptions', 'endpoint', endpoint); };
+
+// An alert a manager sends by hand (api/team-alert.js), to everyone's phones, employees included. Answers how many
+// got it; null when notifications are not set up, or failed on every phone.
+async function tell(alert, deps = {}) {
+  const key = process.env.SUPABASE_SECRET_KEY, webpush = key && sender(deps);
+  if (!webpush) return null;
+  const db = database(key, deps.fetch), gone = new Set(), errors = [];
+  const reached = await push(webpush, await phonesOf(db, 'employee,manager,monitor'), alert, gone, errors);
+  if (errors.length) console.error('team alert:', [...new Set(errors)].join(' · '));
+  await forgetPhones(db, gone);
+  return !reached && errors.length ? null : reached;
+}
+
 /**
  * One look. `dry` says what it would do, without sending or saving anything.
  * `deps` is only for the tests: { fetch, webpush, now }.
@@ -80,38 +126,21 @@ async function run({ dry = false, deps = {} } = {}) {
   for (const k of todo.forget) await db.remove('alerts_sent', 'key', k);
   if (!todo.send.length) return { ...summary, sent: 0 };
 
-  const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || process.env.VAPID_PUBLIC_KEY, privateKey = process.env.VAPID_PRIVATE_KEY;
-  if (!publicKey || !privateKey) return { ...summary, sent: 0, notifications: 'not set up' };
-  const webpush = deps.webpush || require('web-push');
-  webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:station@example.com', publicKey, privateKey);
-
-  // The phones of the managers and the monitors of today: a phone whose owner lost the role gets nothing.
-  const [people, subs] = await Promise.all([db.all('profiles', 'email', '&role=in.(manager,monitor)'), db.all('push_subscriptions', 'endpoint')]);
-  const allowed = new Set(people.map((p) => p.email));
-  const phones = subs.filter((s) => allowed.has(s.email));
+  const webpush = sender(deps);
+  if (!webpush) return { ...summary, sent: 0, notifications: 'not set up' };
+  const phones = await phonesOf(db, 'manager,monitor');
   // Nobody to tell yet: nothing is marked as said, so the first phone turned on hears about it.
   if (!phones.length) return { ...summary, sent: 0, phones: 0 };
 
   const gone = new Set(), errors = [];
   let sentCount = 0;
   for (const a of todo.send) {
-    const note = JSON.stringify({ title: a.title, body: a.body, url: `${SITE_URL}/#${a.page}` });
-    const reached = await Promise.all(phones.filter((s) => !gone.has(s.endpoint)).map(async (s) => {
-      try {
-        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, note, { TTL: 12 * 60 * 60 });
-        return true;
-      } catch (e) {
-        // The phone removed the app or switched notifications off: forget it.
-        if (e && (e.statusCode === 404 || e.statusCode === 410)) gone.add(s.endpoint);
-        else errors.push(e && e.message ? e.message : String(e));
-        return false;
-      }
-    }));
+    const reached = await push(webpush, phones, a, gone, errors);
     // Said to at least one phone: not said again. Otherwise it is tried again at the next look.
-    if (reached.some(Boolean)) { await db.add('alerts_sent', { key: a.key }); sentCount++; }
+    if (reached) { await db.add('alerts_sent', { key: a.key }); sentCount++; }
   }
-  for (const endpoint of gone) await db.remove('push_subscriptions', 'endpoint', endpoint);
+  await forgetPhones(db, gone);
   return { ...summary, ok: errors.length === 0, sent: sentCount, phones: phones.length - gone.size, ...(errors.length ? { error: [...new Set(errors)].join(' · ') } : {}) };
 }
 
-module.exports = { run, plan, today };
+module.exports = { run, tell, plan, today };

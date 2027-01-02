@@ -832,10 +832,11 @@ grant execute on function public.portal_kpi_viewers_list() to authenticated;
 grant execute on function public.portal_kpi_viewer_set(text, boolean) to authenticated;
 
 -- ---- Notifications on a phone -------------------------------------------------
--- A manager or a monitor turns notifications on once, in the portal: the portal then tells this
+-- A person turns notifications on once, in the portal: the portal then tells this
 -- app "this phone belongs to the person signed in" (save_push_subscription). Twice a day the
 -- site looks for something to say (api/cron/alerts.js): a service that is close or late, a tank
--- under 1,000 L. Employees are refused.
+-- under 1,000 L. That goes to managers and monitors only (api/_lib/alerts.js). An employee's
+-- phone only gets the alerts a manager sends by hand (send_team_alert, further down).
 --
 --  * push_subscriptions: one line per phone.
 --  * alerts_sent: what was already said, so the same thing is not said every day. A line goes
@@ -879,7 +880,7 @@ stable
 security definer
 set search_path = public
 as $$
-  select coalesce(public.app_role() in ('manager', 'monitor'), false);
+  select public.app_role() is not null;
 $$;
 
 -- Always written for the person signed in, never for someone else.
@@ -909,6 +910,54 @@ revoke all on function public.push_allowed() from public, anon;
 revoke all on function public.save_push_subscription(text, text, text) from public, anon;
 grant execute on function public.push_allowed() to authenticated;
 grant execute on function public.save_push_subscription(text, text, text) to authenticated;
+
+-- ---- Alerts a manager sends to the team -----------------------------------------
+-- From the Checks page, "Send alert" on a service that is overdue. Everyone who has the app open
+-- sees it on top of the screen, employees included (js/team-alert.js); the phones registered
+-- above get it too (api/team-alert.js).
+--
+-- Everyone on the list reads the alerts. Only send_team_alert() writes one: it asks for a manager
+-- and signs it with their own email. Nobody changes or deletes one from a browser.
+--
+-- Safe to run more than once.
+
+create table if not exists public.team_alerts (
+  id          uuid primary key default gen_random_uuid(),
+  title       text not null check (length(title) between 1 and 80),
+  body        text not null check (length(body) between 1 and 300),
+  created_by  text not null,
+  created_at  timestamptz not null default now()
+);
+create index if not exists team_alerts_created_at on public.team_alerts (created_at);
+alter table public.team_alerts enable row level security;
+revoke all on public.team_alerts from public, anon, authenticated;
+grant select on public.team_alerts to authenticated;
+drop policy if exists read_all on public.team_alerts;
+create policy read_all on public.team_alerts for select to authenticated using ((select app_role()) is not null);
+
+create or replace function public.send_team_alert(p_title text, p_body text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_title text := trim(coalesce(p_title, ''));
+  v_body text := trim(coalesce(p_body, ''));
+  v_id uuid;
+begin
+  if public.app_role() is distinct from 'manager' then
+    raise exception 'Only a manager can send an alert.' using errcode = '42501';
+  end if;
+  if length(v_title) not between 1 and 80 or length(v_body) not between 1 and 300 then
+    raise exception 'An alert needs a title (80 characters at most) and a message (300 at most).' using errcode = '22023';
+  end if;
+  insert into public.team_alerts (title, body, created_by) values (v_title, v_body, public.app_email()) returning id into v_id;
+  return jsonb_build_object('id', v_id, 'title', v_title, 'body', v_body);
+end;
+$$;
+revoke all on function public.send_team_alert(text, text) from public, anon;
+grant execute on function public.send_team_alert(text, text) to authenticated;
 
 -- First manager (you). Replace with your Google email, in lowercase.
 insert into profiles (email, full_name, role)

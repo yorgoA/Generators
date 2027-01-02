@@ -272,6 +272,30 @@ window.Store = (function () {
     if (!data.length) throw new Error(await why('Not allowed: only a manager can delete this.'));
   }
 
+  // The alerts sent to the team since `since`, newest first (js/team-alert.js).
+  async function teamAlerts(since) {
+    if (!live) return (demoRead().team_alerts || []).filter((a) => a.created_at >= since).reverse();
+    const { data, error } = await sb.from('team_alerts').select('*').gte('created_at', since).order('created_at', { ascending: false }).limit(5);
+    if (error) throw error;
+    return data;
+  }
+  // Sends one, through the site's server (api/team-alert.js), which also tells the phones.
+  // Answers how many phones got it; null when they could not be told.
+  async function sendTeamAlert(title, body) {
+    if (!live) {
+      const d = demoRead();
+      d.team_alerts = [...(d.team_alerts || []), { id: uuid(), title, body, created_by: demoRole() + '@demo', created_at: new Date().toISOString() }];
+      demoWrite(d);
+      return 0;
+    }
+    const { data } = await sb.auth.getSession();
+    if (!data.session) throw new Error('You are signed out: open the site again.');
+    const r = await fetch('/api/team-alert', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${data.session.access_token}` }, body: JSON.stringify({ title, body }) });
+    const out = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(await why(friendly({ message: out.error || 'The alert could not be sent. Try again.' })));
+    return out.phones;
+  }
+
   // Empties the data tables (not the user list). Manager only.
   async function clearData() {
     const order = ['meter_faults', 'check_reviews', 'days_off', 'flags', 'services', 'deliveries', 'generator_readings', 'tank_readings', 'cycles'];
@@ -319,6 +343,7 @@ window.Store = (function () {
     if (/days_off/i.test(m) && /schema cache|does not exist/i.test(m)) return 'Days off are not set up in the database yet: ask the manager to run supabase/schema.sql.';
     if (/check_reviews/i.test(m) && /schema cache|does not exist/i.test(m)) return 'Reviewing a check is not set up in the database yet: run supabase/schema.sql in Supabase (see the README).';
     if (/meter_faults/i.test(m) && /schema cache|does not exist/i.test(m)) return 'Broken meters are not set up in the database yet: run supabase/schema.sql in Supabase (see the README).';
+    if (/send_team_alert/i.test(m) && /schema cache|does not exist/i.test(m)) return 'Alerts are not set up in the database yet: run supabase/schema.sql in Supabase (see the README).';
     if (/meter_faults_dates_check/i.test(m)) return 'The repair date must be after the day the meter broke.';
     if (/duplicate key/i.test(m)) return 'This entry already exists (same date).';
     if (/cycles_no_overlap/i.test(m)) return 'These dates overlap another cycle of the same tank.';
@@ -327,5 +352,5 @@ window.Store = (function () {
     return m;
   }
 
-  return { live, uuid, loadScript, init, session, signInGoogle, signInEmail, signInPassword, signOut, ping, portal, portalLogin, employeeViewEnd, setDemoRole, loadAll, insert, update, remove, clearData, replaceAll, resetDemo };
+  return { live, uuid, loadScript, init, session, signInGoogle, signInEmail, signInPassword, signOut, ping, portal, portalLogin, employeeViewEnd, setDemoRole, loadAll, insert, update, remove, teamAlerts, sendTeamAlert, clearData, replaceAll, resetDemo };
 })();
