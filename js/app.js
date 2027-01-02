@@ -62,7 +62,7 @@
   ];
 
   // ---- Generic form dialog ---------------------------------------------------
-  function openForm({ title, fields, submitLabel = 'Save', onSubmit, note }) {
+  function openForm({ title, fields, submitLabel = 'Save', onSubmit, note, done = () => 'Saved' }) {
     const dlg = $('#dlg');
     dlg.innerHTML = `<form class="form"><h2>${esc(title)}</h2>${note ? `<div class="small muted">${esc(note)}</div>` : ''}
       ${fields.map((f) => `<div><label for="f_${f.name}">${esc(f.label)}${f.required ? ' *' : ''}</label>${
@@ -83,7 +83,7 @@
         vals[f.name] = raw === '' ? null : f.type === 'number' ? (parseNum(raw).bad ? NaN : parseNum(raw).value) : raw;
       }
       const btn = $('button[type=submit]', form); btn.disabled = true;
-      try { const badF = fields.find((f) => Number.isNaN(vals[f.name])); if (badF) throw new Error(`"${form.elements[badF.name].value}" is not a number (${badF.label}).`); await onSubmit(vals); dlg.close(); await refresh(); toast('Saved'); }
+      try { const badF = fields.find((f) => Number.isNaN(vals[f.name])); if (badF) throw new Error(`"${form.elements[badF.name].value}" is not a number (${badF.label}).`); const out = await onSubmit(vals); dlg.close(); await refresh(); toast(done(out)); }
       catch (e) { const er = $('.err', form); er.textContent = e.message || String(e); er.hidden = false; btn.disabled = false; }
     };
     dlg.showModal();
@@ -649,6 +649,7 @@
       setInterval(Store.ping, 60000);
       document.addEventListener('visibilitychange', Store.ping);
       await refresh();
+      TeamAlert.start();
       setInterval(autoRefresh, 60000);
       document.addEventListener('visibilitychange', autoRefresh);
     } catch (e) { $('#app').innerHTML = `<p class="boot">Could not start: ${esc(e.message || e)}</p>`; }

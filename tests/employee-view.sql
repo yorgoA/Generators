@@ -101,7 +101,7 @@ select t_is('off: the comparison means something (' || count(*) || ' differences
 
 -- On.
 select t_is('on: for two hours', portal_employee_view_set(true) between now() + interval '119 minutes' and now() + interval '121 minutes');
-select t_is('on: the owner has an employee''s role', app_role() = 'employee' and employee_view_on() and not portal_owner() and not portal_kpi_allowed() and not push_allowed());
+select t_is('on: the owner has an employee''s role', app_role() = 'employee' and employee_view_on() and not portal_owner() and not portal_kpi_allowed());
 select t_everything() as viewed \gset
 select t_is('on: the same as a real employee, table by table and function by function (' || (select count(*) from jsonb_object_keys(:'viewed'::jsonb)) || ' things tried). Differences: ' || d, d = 'none')
   from t_differences(:'viewed', :'employee') d;

@@ -161,6 +161,7 @@
       if (me.role !== 'monitor' && me.role !== 'manager') return location.replace(HOME); // this page is for managers and monitors
       const tick = () => { if (!document.hidden) { Store.ping(); load(); } };
       tick();
+      TeamAlert.start();
       setInterval(tick, REFRESH_MS);
       document.addEventListener('visibilitychange', tick);
     } catch (e) { $('#app').innerHTML = `<p class="boot">Could not start: ${esc(e.message || e)}</p>`; }
